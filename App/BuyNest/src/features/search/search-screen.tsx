@@ -111,7 +111,7 @@ function SearchResults({ term }: { term: string }) {
           <AppText variant="caption" color="textSecondary" style={styles.count}>
             {products.length} {products.length === 1 ? 'result' : 'results'} for “{term}”
           </AppText>
-        ) : null
+        ) : undefined
       }
       ListEmptyComponent={
         <EmptyState

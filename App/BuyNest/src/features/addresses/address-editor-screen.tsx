@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Switch,
   View,
@@ -136,7 +137,7 @@ function EditorForm({
   const headerHeight = useHeaderHeight();
   const { next } = useLocalSearchParams<{ next?: string | string[] }>();
   const { add, update } = useAddresses();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const [draft, setDraft] = useState<AddressDraft>(initial);
   const [touched, setTouched] = useState<Partial<Record<CheckoutField, boolean>>>({});

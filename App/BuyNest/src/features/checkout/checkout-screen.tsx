@@ -2,7 +2,7 @@ import { cartProductKey } from '@/features/cart/product-pack';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, type ScrollViewInstance, StyleSheet, Switch, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -127,7 +127,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
   const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [editSavedAddress, setEditSavedAddress] = useState(false);
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const hasEdited = useRef(false);
   const hasAppliedDefault = useRef(false);
   const isActive = useRef(true);

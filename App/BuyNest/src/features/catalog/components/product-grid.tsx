@@ -86,7 +86,7 @@ export function ProductGrid({
               Could not load more. Tap to try again.
             </AppText>
           </Pressable>
-        ) : null
+        ) : undefined
       }
       renderItem={({ item }) => (
         <View style={styles.cell}>

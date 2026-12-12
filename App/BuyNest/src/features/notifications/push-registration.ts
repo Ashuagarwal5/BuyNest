@@ -1,4 +1,4 @@
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { loadNotificationsModule } from '@/features/notifications/notifications-module';
@@ -17,11 +17,8 @@ export type PushPermission = 'unsupported' | 'undetermined' | 'granted' | 'denie
 const ANDROID_CHANNEL = 'default';
 
 export function isPushSupported(): boolean {
-  return (
-    Platform.OS === 'android' &&
-    Constants.executionEnvironment !== ExecutionEnvironment.StoreClient &&
-    loadNotificationsModule() !== null
-  );
+  // The loader returns null on other platforms and in Expo Go.
+  return Platform.OS === 'android' && loadNotificationsModule() !== null;
 }
 
 let channelReady = false;

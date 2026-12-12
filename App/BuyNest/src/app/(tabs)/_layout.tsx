@@ -15,6 +15,10 @@ function tabIcon(name: IconName) {
   return TabIcon;
 }
 
+// Screens that keep the tab bar but have no button in it. `href: null` cannot be used here:
+// Expo Router redirects to Home when such a tab is opened.
+const HIDDEN_TAB_BUTTON = { tabBarItemStyle: { display: 'none' as const } };
+
 function BrowseBackButton() {
   return (
     <Pressable
@@ -60,8 +64,8 @@ export default function TabsLayout() {
         name="account"
         options={{ title: 'Account', tabBarIcon: tabIcon('account'), tabBarBadge: unreadCount > 0 ? unreadCount : undefined }}
       />
-      <Tabs.Screen name="category/[slug]" options={{ href: null, title: 'Category', headerLeft: BrowseBackButton }} />
-      <Tabs.Screen name="collection/[kind]" options={{ href: null, title: 'Products', headerLeft: BrowseBackButton }} />
+      <Tabs.Screen name="category/[slug]" options={{ ...HIDDEN_TAB_BUTTON, title: 'Category', headerLeft: BrowseBackButton }} />
+      <Tabs.Screen name="collection/[kind]" options={{ ...HIDDEN_TAB_BUTTON, title: 'Products', headerLeft: BrowseBackButton }} />
     </Tabs>
   );
 }

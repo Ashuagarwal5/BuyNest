@@ -10,14 +10,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const StorageKeys = {
   /** Cart lines with a last-known product snapshot. v1 held mock product ids only. */
-  cart: 'buynest:cart:v2',
+  cart: 'doorkart:cart:v2',
   /** Order numbers and tracking tokens for orders placed from this device. */
-  trackedOrders: 'buynest:tracked-orders:v1',
+  trackedOrders: 'doorkart:tracked-orders:v1',
   /** The order submission that the server has not confirmed yet, with its full request. */
-  pendingOrder: 'buynest:pending-order:v2',
+  pendingOrder: 'doorkart:pending-order:v2',
   /** v1 kept only an id and a fingerprint, so it could not be replayed. Removed on load. */
-  legacyPendingOrder: 'buynest:pending-order:v1',
-  checkoutDetails: 'buynest:checkout-details:v1',
+  legacyPendingOrder: 'doorkart:pending-order:v1',
+  checkoutDetails: 'doorkart:checkout-details:v1',
   /** Ids of the products saved to the wishlist, newest first. */
   wishlist: 'doorkart:wishlist:v1',
   /** A random id for this install, used to tell this phone apart across push token refreshes. */
@@ -27,7 +27,7 @@ export const StorageKeys = {
   /** The app theme the customer chose: 'light', 'dark' or 'system'. */
   themePreference: 'doorkart:theme-preference:v1',
   /** Orders created on-device before the backend existed. Read-only; never sent anywhere. */
-  legacyLocalOrders: 'buynest:orders:v1',
+  legacyLocalOrders: 'doorkart:orders:v1',
 } as const;
 
 type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

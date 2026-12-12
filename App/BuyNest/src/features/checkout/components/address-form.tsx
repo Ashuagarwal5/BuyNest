@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { TextInput } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 
 import { FormField } from '@/components/ui/form-field';
 import { PrimaryButton } from '@/components/ui/primary-button';
@@ -20,12 +20,12 @@ type AddressFormProps = {
 export function AddressForm({ details, errors, onChange, onBlur, compact = false }: AddressFormProps) {
   const [showOptional, setShowOptional] = useState(false);
   const optionalVisible = !compact || showOptional || Boolean(details.addressLine2 || details.landmark || errors.addressLine2 || errors.landmark);
-  const phoneRef = useRef<TextInput>(null);
-  const line1Ref = useRef<TextInput>(null);
-  const line2Ref = useRef<TextInput>(null);
-  const landmarkRef = useRef<TextInput>(null);
-  const cityRef = useRef<TextInput>(null);
-  const pincodeRef = useRef<TextInput>(null);
+  const phoneRef = useRef<TextInputInstance>(null);
+  const line1Ref = useRef<TextInputInstance>(null);
+  const line2Ref = useRef<TextInputInstance>(null);
+  const landmarkRef = useRef<TextInputInstance>(null);
+  const cityRef = useRef<TextInputInstance>(null);
+  const pincodeRef = useRef<TextInputInstance>(null);
 
   const bind = (field: TextField) => ({
     value: details[field],

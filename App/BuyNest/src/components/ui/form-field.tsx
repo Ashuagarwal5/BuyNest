@@ -1,5 +1,5 @@
 import type { Ref } from 'react';
-import { StyleSheet, TextInput, type TextInputProps, View } from 'react-native';
+import { StyleSheet, TextInput, type TextInputInstance, type TextInputProps, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { MinTouchTarget, Radius, Spacing, Typography } from '@/constants/theme';
@@ -13,7 +13,7 @@ type FormFieldProps = TextInputProps & {
   prefix?: string;
   /** Guidance under the field, replaced by `error` when there is one. */
   hint?: string;
-  ref?: Ref<TextInput>;
+  ref?: Ref<TextInputInstance>;
 };
 
 export function FormField({ label, error, optional = false, prefix, hint, style, ref, ...inputProps }: FormFieldProps) {

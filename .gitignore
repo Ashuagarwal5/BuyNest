@@ -1,1 +1,4 @@
 /.env
+
+# Local database/backup exports (contain customer data and secrets)
+BuyNest-backup-*/

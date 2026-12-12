@@ -265,7 +265,7 @@ Route wrappers live in `src/app`; implementations live in `src/features`. React 
 
 `services/api/client.ts` centralizes fetch, timeout/error envelopes, and parser callbacks. `catalog-api.ts` maps DTOs: API `availableQuantity` becomes mobile `stockQuantity`; `mrpPaise` / `sellingPricePaise` become mobile `mrp` / `sellingPrice`, still integer paise. This naming boundary is important for compatibility.
 
-AsyncStorage retains cart snapshots, wishlist IDs, saved addresses/default selection, checkout convenience details, tracked order credentials, and full pending requests. Storage keys preserve existing `buynest:*` and `doorkart:*` identifiers. Account tokens use SecureStore. Catalog/full order contents come from the API and are held in memory. Device-local records are not account-scoped or cleared by account sign-out.
+AsyncStorage retains cart snapshots, wishlist IDs, saved addresses/default selection, checkout convenience details, tracked order credentials, and full pending requests. Storage keys use the `doorkart:*` prefix. Account tokens use SecureStore. Catalog/full order contents come from the API and are held in memory. Device-local records are not account-scoped or cleared by account sign-out.
 
 Reusable UI includes product cards/grids/gallery, screen/text/buttons/fields, quantity and price controls, loading/error/empty states, order rows/timelines, and address components. Styling uses `StyleSheet` and `constants/theme.ts`; app supports light/dark navigation themes. Image/video display uses Expo modules.
 

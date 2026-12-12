@@ -9,7 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  type TextInput,
+  type TextInputInstance,
   View,
 } from 'react-native';
 
@@ -77,8 +77,8 @@ function RegistrationForm({ config }: { config: AuthConfig }) {
   const timers = useOtpTimers();
   const busy = useRef(false);
   const mounted = useRef(true);
-  const mobileInput = useRef<TextInput>(null);
-  const emailInput = useRef<TextInput>(null);
+  const mobileInput = useRef<TextInputInstance>(null);
+  const emailInput = useRef<TextInputInstance>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [fullName, setFullName] = useState('');
   const [mobileDigits, setMobileDigits] = useState('');

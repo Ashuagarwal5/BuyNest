@@ -101,7 +101,7 @@ export function OrdersScreen() {
           </View>
         }
         ListEmptyComponent={
-          accountHistory.status === 'loading' || accountHistory.error ? null : <EmptyState
+          accountHistory.status === 'loading' || accountHistory.error ? undefined : <EmptyState
             icon="orders"
             title="No orders yet"
             message="Once you place an order, you'll see it here."

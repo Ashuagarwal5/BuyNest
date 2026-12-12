@@ -7,7 +7,7 @@
  * `unavailable` so it can explain instead of failing.
  */
 
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
 
 type GoogleModule = typeof import('@react-native-google-signin/google-signin');
 
@@ -22,7 +22,7 @@ export type GoogleSignInResult =
  * True inside the Expo Go test app. It has no Google sign-in module, and even a guarded attempt
  * to load one makes React Native show a red error screen, so Expo Go never tries.
  */
-export const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+export const isExpoGo = isRunningInExpoGo();
 
 let cached: GoogleModule | null | undefined;
 

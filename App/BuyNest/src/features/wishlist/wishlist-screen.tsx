@@ -122,7 +122,7 @@ function SavedProducts() {
               onPress={() => unavailable.forEach(remove)}
             />
           </View>
-        ) : null
+        ) : undefined
       }
       renderItem={({ item }) => (
         <View style={styles.cell}>

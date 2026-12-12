@@ -173,7 +173,7 @@ export function NotificationsScreen() {
         ListEmptyComponent={
           <EmptyState icon="bell" title="No notifications yet" message="Updates about your orders and reviews will appear here." />
         }
-        ListFooterComponent={isLoadingMore ? <ActivityIndicator style={styles.footer} /> : null}
+        ListFooterComponent={isLoadingMore ? <ActivityIndicator style={styles.footer} /> : undefined}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
