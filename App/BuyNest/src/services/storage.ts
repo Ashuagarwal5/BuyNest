@@ -6,28 +6,28 @@
  * references needed to look orders up). Catalogue and order contents come from the API.
  */
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export const StorageKeys = {
   /** Cart lines with a last-known product snapshot. v1 held mock product ids only. */
-  cart: 'doorkart:cart:v2',
+  cart: "doorkart:cart:v2",
   /** Order numbers and tracking tokens for orders placed from this device. */
-  trackedOrders: 'doorkart:tracked-orders:v1',
+  trackedOrders: "doorkart:tracked-orders:v1",
   /** The order submission that the server has not confirmed yet, with its full request. */
-  pendingOrder: 'doorkart:pending-order:v2',
+  pendingOrder: "doorkart:pending-order:v2",
   /** v1 kept only an id and a fingerprint, so it could not be replayed. Removed on load. */
-  legacyPendingOrder: 'doorkart:pending-order:v1',
-  checkoutDetails: 'doorkart:checkout-details:v1',
+  legacyPendingOrder: "doorkart:pending-order:v1",
+  checkoutDetails: "doorkart:checkout-details:v1",
   /** Ids of the products saved to the wishlist, newest first. */
-  wishlist: 'doorkart:wishlist:v1',
+  wishlist: "doorkart:wishlist:v1",
   /** A random id for this install, used to tell this phone apart across push token refreshes. */
-  installationId: 'doorkart:installation-id:v1',
+  installationId: "doorkart:installation-id:v1",
   /** The customer's saved delivery addresses. */
-  addresses: 'doorkart:addresses:v1',
+  addresses: "doorkart:addresses:v1",
   /** The app theme the customer chose: 'light', 'dark' or 'system'. */
-  themePreference: 'doorkart:theme-preference:v1',
+  themePreference: "doorkart:theme-preference:v1",
   /** Orders created on-device before the backend existed. Read-only; never sent anywhere. */
-  legacyLocalOrders: 'doorkart:orders:v1',
+  legacyLocalOrders: "doorkart:orders:v1",
 } as const;
 
 type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];
@@ -58,7 +58,10 @@ export async function readJson(key: StorageKey): Promise<StorageReadResult> {
   }
 }
 
-export async function writeJson(key: StorageKey, value: unknown): Promise<boolean> {
+export async function writeJson(
+  key: StorageKey,
+  value: unknown,
+): Promise<boolean> {
   try {
     await AsyncStorage.setItem(key, JSON.stringify(value));
     return true;

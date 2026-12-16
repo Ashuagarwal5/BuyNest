@@ -60,6 +60,28 @@ Firebase key for push notifications) need it. Back up the database volume and th
 `docker compose exec db pg_dump -U buynest buynest > backup.sql`. Push notification
 setup is described in `Backend/docs/push-notifications-v1.md`.
 
+### Production
+
+1. In `.env` set a new `POSTGRES_PASSWORD`, `SECRETS_KEY` and `CORS_ORIGINS` (the admin panel's
+   https address). The database password only takes effect on a new database volume; for an
+   existing one, change it inside PostgreSQL.
+2. Run `docker compose -f compose.yaml -f compose.prod.yaml up --build -d`.
+3. Put an HTTPS reverse proxy (Caddy, nginx) on the same machine in front of ports 3000 (admin)
+   and 4000 (API). It must replace `X-Forwarded-For` with the visitor's address, otherwise the
+   sign-in limits can be dodged.
+
+A `backup` service writes a database dump and the uploads every day to `../DoorKart-backups`
+(`BACKUP_DIR` changes this). It does not remove old copies. Copy that folder to another machine,
+keep `SECRETS_KEY` somewhere safe, and try a restore before you rely on it:
+`pg_restore --clean --if-exists -U buynest -d buynest db-<date>.dump`.
+
+### Order safeguards
+
+- One account may have 5 orders waiting for confirmation, and 100 of one item per order.
+- An order is refused (`PRICE_CHANGED`) if its total differs from the one shown at checkout.
+  Deploy the API before an app version that sends `expectedTotalPaise`.
+- A super admin can undo a mistaken "cash collected", unless a return case exists.
+
 The Expo mobile app still runs separately using the instructions below and connects
 to the Docker API through port 4000. Do not start `npm run db:dev` for this setup.
 

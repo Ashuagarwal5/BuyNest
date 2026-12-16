@@ -290,6 +290,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
       deliveryAreaId: selectedArea.id,
       items: lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? {variantId:line.product.variantId} : {}), quantity: line.quantity })),
       paymentMethod: PAYMENT_METHOD,
+      ...(estimate ? { expectedTotalPaise: estimate.grandTotal } : {}),
     });
 
     if (result.ok) {
@@ -349,6 +350,10 @@ function CheckoutForm({ account }: { account: Account | null }) {
         const { code } = result.error;
         if (code === 'CATALOG_CHANGED' || code === 'QUANTITY_LIMIT' || code === 'OUT_OF_STOCK' || code === 'PRODUCT_UNAVAILABLE' || code === 'PRODUCT_NOT_FOUND') {
           refreshProducts();
+        }
+        if (code === 'PRICE_CHANGED') {
+          refreshProducts();
+          areaList.reload();
         }
         if (code === 'DELIVERY_AREA_UNAVAILABLE' || code === 'DELIVERY_AREA_NOT_FOUND') {
           areaList.reload();

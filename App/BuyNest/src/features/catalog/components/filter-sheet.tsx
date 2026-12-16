@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { MinTouchTarget, Radius, Spacing, Typography } from '@/constants/theme';
+import { MinTouchTarget, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
 import {
   DEFAULT_FILTERS,
   PRICE_PRESETS,
@@ -12,6 +13,7 @@ import {
   SORT_OPTIONS,
 } from '@/features/catalog/product-filters';
 import { useTheme } from '@/hooks/use-theme';
+import { categoryPath, childrenOf } from '@/features/catalog/category-tree';
 import type { Category } from '@/types/catalog';
 
 type FilterSheetProps = {
@@ -102,15 +104,45 @@ function SheetContent({
       style={[
         styles.chip,
         {
-          backgroundColor: isSelected ? theme.primary : theme.background,
-          borderColor: isSelected ? theme.primary : theme.border,
+          backgroundColor: isSelected ? theme.primary : theme.surfaceMuted,
+          borderColor: isSelected ? theme.primary : theme.surfaceMuted,
         },
       ]}>
+      {isSelected ? <Icon name="check" size={14} color="textOnPrimary" /> : null}
       <AppText variant="captionStrong" color={isSelected ? 'textOnPrimary' : 'text'}>
         {label}
       </AppText>
     </Pressable>
   );
+
+  const sectionTitle = (title: string, hint?: string) => (
+    <View style={styles.sectionTitle}>
+      <AppText variant="overline" color="textSecondary">
+        {title}
+      </AppText>
+      {hint ? (
+        <AppText variant="caption" color="primary">
+          {hint}
+        </AppText>
+      ) : null}
+    </View>
+  );
+
+  const selectedCategory = categories.find((category) => category.slug === draft.categorySlug);
+  const path = selectedCategory ? categoryPath(categories, selectedCategory) : [];
+  const categoryIds = new Set(categories.map((category) => category.id));
+  const roots = categories.filter(
+    (category) => category.parentId === null || !categoryIds.has(category.parentId),
+  );
+  // One row of chips per level along the chosen path, so a long list becomes a short drill-down.
+  const categoryRows: { parent: Category | null; options: Category[]; chosen: Category | undefined }[] = [];
+  for (let level = 0; level <= path.length; level += 1) {
+    const parent = level === 0 ? null : path[level - 1];
+    const options = parent === null ? roots : childrenOf(categories, parent.id);
+    if (options.length > 0) {
+      categoryRows.push({ parent, options, chosen: path[level] });
+    }
+  }
 
   const toggleRow = (
     label: string,
@@ -130,6 +162,7 @@ function SheetContent({
         value={value}
         onValueChange={onChange}
         trackColor={{ true: theme.primary, false: theme.border }}
+        thumbColor="#FFFFFF"
       />
     </View>
   );
@@ -140,63 +173,56 @@ function SheetContent({
         <View style={[styles.handle, { backgroundColor: theme.border }]} />
       </View>
       <View style={styles.header}>
-        <AppText variant="heading" accessibilityRole="header">
-          Sort and filter
-        </AppText>
+        <View>
+          <AppText variant="heading" accessibilityRole="header">
+            Sort and filter
+          </AppText>
+          <AppText variant="caption" color="textSecondary">
+            Find exactly what you need
+          </AppText>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
           onPress={onClose}
-          hitSlop={Spacing.two}>
-          <AppText variant="bodyStrong" color="textSecondary">
-            ✕
-          </AppText>
+          hitSlop={Spacing.two}
+          style={[styles.closeButton, { backgroundColor: theme.surfaceMuted }]}>
+          <Icon name="close" size={22} color="textSecondary" />
         </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={styles.section}>
-          <AppText variant="bodyStrong">Sort by</AppText>
-          {SORT_OPTIONS.map((option) => {
-            const isSelected = draft.sort === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
-                onPress={() => set('sort', option.value)}
-                style={styles.radioRow}>
-                <View
-                  style={[
-                    styles.radio,
-                    { borderColor: isSelected ? theme.primary : theme.border },
-                  ]}>
-                  {isSelected ? (
-                    <View style={[styles.radioDot, { backgroundColor: theme.primary }]} />
-                  ) : null}
-                </View>
-                <AppText>{option.label}</AppText>
-              </Pressable>
-            );
-          })}
+          {sectionTitle('Sort by')}
+          <View style={styles.chips}>
+            {SORT_OPTIONS.map((option) =>
+              chip(option.label, draft.sort === option.value, () => set('sort', option.value)),
+            )}
+          </View>
         </View>
 
-        {categories.length > 0 ? (
+        {categoryRows.length > 0 ? (
           <View style={styles.section}>
-            <AppText variant="bodyStrong">Category</AppText>
-            <View style={styles.chips}>
-              {chip('All', draft.categorySlug === null, () => set('categorySlug', null))}
-              {categories.map((category) =>
-                chip(category.name, draft.categorySlug === category.slug, () =>
-                  set('categorySlug', category.slug),
-                ),
-              )}
-            </View>
+            {sectionTitle('Category')}
+            {categoryRows.map((row) => (
+              <View key={row.parent?.id ?? 'root'} style={styles.chips}>
+                {chip(
+                  row.parent ? `All ${row.parent.name}` : 'All',
+                  row.chosen === undefined,
+                  () => set('categorySlug', row.parent ? row.parent.slug : null),
+                )}
+                {row.options.map((category) =>
+                  chip(category.name, row.chosen?.id === category.id, () =>
+                    set('categorySlug', category.slug),
+                  ),
+                )}
+              </View>
+            ))}
           </View>
         ) : null}
 
         <View style={styles.section}>
-          <AppText variant="bodyStrong">Price</AppText>
+          {sectionTitle('Price range')}
           <View style={styles.chips}>
             {PRICE_PRESETS.map((preset) =>
               chip(preset.label, min === preset.min && max === preset.max, () =>
@@ -227,7 +253,8 @@ function SheetContent({
         </View>
 
         <View style={styles.section}>
-          <AppText variant="bodyStrong">Show only</AppText>
+          {sectionTitle('Show only')}
+          <View style={[styles.toggleCard, { backgroundColor: theme.surfaceMuted }]}>
           {toggleRow('New arrivals', 'Recently added products', draft.newArrivalsOnly, (next) =>
             set('newArrivalsOnly', next),
           )}
@@ -237,10 +264,11 @@ function SheetContent({
           {toggleRow('In stock', 'Hide products that are sold out', draft.inStockOnly, (next) =>
             set('inStockOnly', next),
           )}
+          </View>
         </View>
       </ScrollView>
 
-      <View style={[styles.footer, { borderColor: theme.border }]}>
+      <View style={[styles.footer, { backgroundColor: theme.surface }, Shadows.floating]}>
         <View style={styles.footerButton}>
           <PrimaryButton title="Clear all" variant="secondary" onPress={clearAll} />
         </View>
@@ -277,8 +305,8 @@ function PriceInput({
         styles.priceInput,
         {
           color: theme.text,
-          backgroundColor: theme.background,
-          borderColor: hasError ? theme.danger : theme.border,
+          backgroundColor: theme.surfaceMuted,
+          borderColor: hasError ? theme.danger : theme.surfaceMuted,
         },
       ]}
     />
@@ -292,12 +320,12 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(15, 27, 51, 0.45)',
+    backgroundColor: 'rgba(8, 15, 32, 0.55)',
   },
   sheet: {
     maxHeight: '88%',
-    borderTopLeftRadius: Radius.large + 8,
-    borderTopRightRadius: Radius.large + 8,
+    borderTopLeftRadius: Radius.xlarge + 4,
+    borderTopRightRadius: Radius.xlarge + 4,
     overflow: 'hidden',
   },
   handleRow: {
@@ -322,7 +350,23 @@ const styles = StyleSheet.create({
     gap: Spacing.four,
   },
   section: {
-    gap: Spacing.two,
+    gap: Spacing.two + 2,
+  },
+  sectionTitle: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  closeButton: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toggleCard: {
+    borderRadius: Radius.large,
+    paddingHorizontal: Spacing.three,
   },
   radioRow: {
     flexDirection: 'row',
@@ -349,10 +393,12 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   chip: {
-    minHeight: MinTouchTarget - 8,
+    minHeight: MinTouchTarget - 6,
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.pill,
     borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -362,6 +408,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   priceInput: {
+    minWidth: 0,
     flex: 1,
     minHeight: MinTouchTarget,
     borderWidth: 1,
@@ -383,7 +430,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.three,
     padding: Spacing.three,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   footerButton: {
     flex: 1,

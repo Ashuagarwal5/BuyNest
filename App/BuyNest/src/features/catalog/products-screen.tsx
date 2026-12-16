@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SearchBar } from '@/components/ui/search-bar';
-import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { MinTouchTarget, Radius, Spacing, Shadows } from '@/constants/theme';
+import { visibleCategoryChips } from '@/features/catalog/category-tree';
 import { FilterSheet } from '@/features/catalog/components/filter-sheet';
 import { ProductGrid } from '@/features/catalog/components/product-grid';
 import {
@@ -29,7 +31,7 @@ export function ProductsScreen() {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
 
   const categoryList = categories.status === 'success' ? categories.data : [];
-  const chips = [{ id: 'all', name: 'All', slug: null }, ...categoryList];
+  const chips = [{ id: 'all', name: 'All', slug: null }, ...visibleCategoryChips(categoryList, filters.categorySlug)];
   const activeCount = countActiveFilters(filters);
   const hasAnything = activeCount > 0 || filters.sort !== DEFAULT_FILTERS.sort;
 
@@ -59,6 +61,7 @@ export function ProductsScreen() {
                 onPress={() => setFilters((current) => ({ ...current, categorySlug: item.slug }))}
                 style={[
                   styles.chip,
+                  isSelected && Shadows.button,
                   {
                     backgroundColor: isSelected ? theme.primary : theme.surface,
                     borderColor: isSelected ? theme.primary : theme.border,
@@ -82,9 +85,7 @@ export function ProductsScreen() {
             styles.toolButton,
             { backgroundColor: theme.surface, borderColor: theme.border },
           ]}>
-          <AppText variant="caption" color="textSecondary">
-            Sort
-          </AppText>
+          <Icon name="sort" size={16} color="primary" />
           <AppText variant="captionStrong" numberOfLines={1} style={styles.toolValue}>
             {describeSort(filters.sort)}
           </AppText>
@@ -102,6 +103,7 @@ export function ProductsScreen() {
               borderColor: activeCount > 0 ? theme.primary : theme.border,
             },
           ]}>
+          <Icon name="filter" size={16} color={activeCount > 0 ? 'primary' : 'text'} />
           <AppText variant="captionStrong" color={activeCount > 0 ? 'primary' : 'text'}>
             Filters
           </AppText>
@@ -168,9 +170,9 @@ const styles = StyleSheet.create({
   },
   chip: {
     minHeight: MinTouchTarget - 8,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.three + 2,
     borderRadius: Radius.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -185,8 +187,8 @@ const styles = StyleSheet.create({
   toolButton: {
     minHeight: MinTouchTarget - 8,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,

@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Icon } from '@/components/ui/icon';
 import { Spacing } from '@/constants/theme';
 
 type SectionHeaderProps = {
@@ -20,10 +21,11 @@ export function SectionHeader({ title, actionLabel, onAction }: SectionHeaderPro
           accessibilityRole="button"
           onPress={onAction}
           hitSlop={Spacing.three}
-          style={({ pressed }) => pressed && styles.pressed}>
+          style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
           <AppText variant="captionStrong" color="primary">
             {actionLabel}
           </AppText>
+          <Icon name="chevron" size={16} color="primary" />
         </Pressable>
       ) : null}
     </View>
@@ -39,6 +41,11 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
+  },
+  action: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   pressed: {
     opacity: 0.6,

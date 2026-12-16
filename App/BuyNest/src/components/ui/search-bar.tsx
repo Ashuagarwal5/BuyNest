@@ -2,7 +2,7 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Icon } from '@/components/ui/icon';
-import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { MinTouchTarget, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type SearchBarProps = {
@@ -25,9 +25,10 @@ export function SearchBar({ placeholder, onPress }: SearchBarProps) {
       style={({ pressed }) => [
         styles.container,
         { backgroundColor: theme.surface, borderColor: theme.border },
+        Shadows.card,
         pressed && styles.pressed,
       ]}>
-      <Icon name="search" size={22} color="textSecondary" />
+      <Icon name="search" size={22} color="primary" />
       <AppText color="textSecondary" numberOfLines={1} style={styles.placeholder}>
         {placeholder}
       </AppText>
@@ -37,13 +38,13 @@ export function SearchBar({ placeholder, onPress }: SearchBarProps) {
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: MinTouchTarget,
+    minHeight: MinTouchTarget + 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   pressed: {
     opacity: 0.7,

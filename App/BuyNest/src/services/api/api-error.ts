@@ -30,6 +30,9 @@ type ServerErrorCode =
   | 'DELIVERY_PINCODE_UNSUPPORTED'
   | 'OUT_OF_STOCK'
   | 'MINIMUM_ORDER_NOT_MET'
+  | 'PRICE_CHANGED'
+  | 'TOO_MANY_OPEN_ORDERS'
+  | 'CUSTOMER_BLOCKED'
   | 'ORDER_NOT_FOUND'
   | 'NOTIFICATION_NOT_FOUND'
   | 'INVALID_TRACKING_TOKEN'
@@ -67,6 +70,9 @@ const KNOWN_SERVER_CODES: ServerErrorCode[] = [
   'DELIVERY_PINCODE_UNSUPPORTED',
   'OUT_OF_STOCK',
   'MINIMUM_ORDER_NOT_MET',
+  'PRICE_CHANGED',
+  'TOO_MANY_OPEN_ORDERS',
+  'CUSTOMER_BLOCKED',
   'ORDER_NOT_FOUND',
   'NOTIFICATION_NOT_FOUND',
   'INVALID_TRACKING_TOKEN',
@@ -103,6 +109,7 @@ const SHOW_SERVER_MESSAGE: ApiErrorCode[] = [
   'OUT_OF_STOCK',
   'PRODUCT_UNAVAILABLE',
   'DELIVERY_AREA_UNAVAILABLE',
+  'TOO_MANY_OPEN_ORDERS',
   // Written for customers by the server: "wait 40 seconds", "that code is not correct".
   'INVALID_OTP',
   'TOO_MANY_REQUESTS',
@@ -136,6 +143,9 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     'Delivery is unavailable for this pincode in the selected area. Check your address or choose another delivery area.',
   OUT_OF_STOCK: 'A product in your cart is out of stock.',
   MINIMUM_ORDER_NOT_MET: 'Your order is below the minimum for this delivery area.',
+  PRICE_CHANGED: 'Prices or delivery charges changed. Check the new total and place the order again.',
+  TOO_MANY_OPEN_ORDERS: 'You have too many orders waiting for confirmation.',
+  CUSTOMER_BLOCKED: 'We are not able to take this order. Please contact the shop.',
   ORDER_NOT_FOUND: 'This order could not be found.',
   NOTIFICATION_NOT_FOUND: 'This notification is no longer available.',
   INVALID_TRACKING_TOKEN: 'This order cannot be opened from this device.',

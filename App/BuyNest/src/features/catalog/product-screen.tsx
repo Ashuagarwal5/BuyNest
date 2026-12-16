@@ -122,7 +122,7 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
             </AppText>
             <WishlistButton productId={product.id} productName={product.name} />
           </View>
-          <PriceDisplay sellingPrice={selectedProduct.sellingPrice} mrp={selectedProduct.mrp} size="large" />
+          <PriceDisplay sellingPrice={selectedProduct.sellingPrice} mrp={selectedProduct.mrp} regularPrice={selectedProduct.regularPrice} saleEndsAt={selectedProduct.saleEndsAt} size="large" />
           <AppText variant="captionStrong" color={stockStatus.color}>
             {stockStatus.label}
           </AppText>

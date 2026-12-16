@@ -11,6 +11,8 @@ type OrderTimelineProps = {
   status: OrderStatus;
   /** The server's record of when each status was reached. */
   history: OrderStatusEvent[];
+  /** Who cancelled the order, when it is cancelled. */
+  cancelledBy?: 'CUSTOMER' | 'SHOP' | null;
 };
 
 /**
@@ -18,7 +20,7 @@ type OrderTimelineProps = {
  * advances an order. Cancelled and failed orders are off the normal path, so they get a
  * notice instead of the steps.
  */
-export function OrderTimeline({ status, history }: OrderTimelineProps) {
+export function OrderTimeline({ status, history, cancelledBy }: OrderTimelineProps) {
   const theme = useTheme();
   const currentIndex = ORDER_PROGRESS_STEPS.indexOf(status);
   const reachedAt = (step: OrderStatus) => history.find((event) => event.status === step)?.createdAt;
@@ -29,7 +31,11 @@ export function OrderTimeline({ status, history }: OrderTimelineProps) {
       <View style={styles.notice}>
         <AppText color="danger">
           {status === 'CANCELLED'
-            ? 'This order was cancelled.'
+            ? cancelledBy === 'CUSTOMER'
+              ? 'You cancelled this order.'
+              : cancelledBy === 'SHOP'
+                ? 'The shop cancelled this order.'
+                : 'This order was cancelled.'
             : 'Delivery could not be completed for this order.'}
         </AppText>
         {endedAt ? (

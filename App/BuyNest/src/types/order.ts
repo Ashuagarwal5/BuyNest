@@ -61,6 +61,8 @@ export type Order = {
   paymentStatus: PaymentStatus;
   orderStatus: OrderStatus;
   statusHistory: OrderStatusEvent[];
+  /** Who cancelled it, when it is cancelled: the customer, or the shop (which includes turning it down). */
+  cancelledBy: 'CUSTOMER' | 'SHOP' | null;
   /** ISO 8601 timestamp. */
   createdAt: string;
 };

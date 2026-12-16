@@ -11,10 +11,10 @@ type QuantitySelectorProps = {
   onDecrement: () => void;
   canIncrement?: boolean;
   canDecrement?: boolean;
-  size?: 'medium' | 'small';
+  size?: 'medium' | 'small' | 'compact';
 };
 
-const BUTTON_SIZE = { medium: 44, small: 36 } as const;
+const BUTTON_SIZE = { medium: 44, small: 36, compact: 30 } as const;
 
 export function QuantitySelector({
   quantity,
@@ -42,15 +42,15 @@ export function QuantitySelector({
         pressed && styles.pressed,
         !enabled && styles.disabled,
       ]}>
-      <Icon name={icon} size={size === 'small' ? 18 : 22} color="primary" />
+      <Icon name={icon} size={size === 'medium' ? 22 : 18} color="primary" />
     </Pressable>
   );
 
   return (
-    <View style={[styles.container, { borderColor: theme.primary, backgroundColor: theme.surface }]}>
+    <View style={[styles.container, { borderColor: theme.primary, backgroundColor: theme.primarySoft }]}>
       {renderButton('remove', 'Decrease quantity', onDecrement, canDecrement)}
       <AppText
-        variant={size === 'small' ? 'captionStrong' : 'bodyStrong'}
+        variant={size === 'medium' ? 'bodyStrong' : 'captionStrong'}
         style={styles.quantity}
         accessibilityLabel={`Quantity ${quantity}`}>
         {quantity}
@@ -66,14 +66,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     borderWidth: 1,
-    borderRadius: Radius.small,
+    borderRadius: Radius.medium,
   },
   button: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   quantity: {
-    minWidth: Spacing.four,
+    minWidth: Spacing.three + 2,
     textAlign: 'center',
   },
   pressed: {

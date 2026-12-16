@@ -1,0 +1,57 @@
+# Production settings, layered over compose.yaml:
+#
+#   docker compose -f compose.yaml -f compose.prod.yaml up --build -d
+#
+# Needs an HTTPS reverse proxy on this machine (Caddy, nginx) in front of ports 3000 and 4000.
+# The proxy must replace X-Forwarded-For with the visitor's address. See README, "Production".
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+  backend:
+    environment:
+      NODE_ENV: production
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS to the https address of the admin panel}
+      SECRETS_KEY: ${SECRETS_KEY:?Set SECRETS_KEY in .env}
+      TRUST_PROXY_HOPS: 1
+    # Reachable only from this machine, so visitors cannot bypass the proxy.
+    ports: !override
+      - "127.0.0.1:4000:4000"
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+
+  # A database dump and a copy of the uploaded pictures once a day. Old copies are kept: clear
+  # them out yourself. They hold customer data, so keep BACKUP_DIR private.
+  backup:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    init: true
+    environment:
+      PGHOST: db
+      PGUSER: buynest
+      PGDATABASE: buynest
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ${BACKUP_DIR:-../DoorKart-backups}:/backups
+      - uploads:/uploads:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        umask 077
+        while true; do
+          stamp=$$(date +%Y%m%d-%H%M)
+          if pg_dump -Fc -f "/backups/db-$$stamp.dump" &&
+             tar -czf "/backups/uploads-$$stamp.tar.gz" -C /uploads .; then
+            echo "Backup $$stamp written"
+          else
+            echo "Backup $$stamp FAILED" >&2
+          fi
+          sleep 86400
+        done

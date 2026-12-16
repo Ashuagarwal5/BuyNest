@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
-import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { MinTouchTarget, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type PrimaryButtonProps = {
@@ -48,8 +48,9 @@ export function PrimaryButton({
         size === 'small' ? styles.small : styles.medium,
         {
           backgroundColor: isPrimary ? theme.primary : theme.surface,
-          borderColor: theme[accent],
+          borderColor: isPrimary ? theme.primary : variant === 'danger' ? theme.danger : theme.border,
         },
+        isPrimary && !isBlocked && Shadows.button,
         pressed && styles.pressed,
         disabled && styles.disabled,
       ]}>
@@ -74,14 +75,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   medium: {
-    minHeight: MinTouchTarget,
+    minHeight: 52,
     paddingHorizontal: Spacing.four,
-    borderRadius: Radius.medium,
+    borderRadius: Radius.large,
   },
   small: {
-    minHeight: 36,
+    minHeight: 38,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.small,
+    borderRadius: Radius.medium,
   },
   content: {
     flexDirection: 'row',
@@ -89,7 +90,8 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.9,
+    transform: [{ scale: 0.98 }],
   },
   disabled: {
     opacity: 0.45,

@@ -34,6 +34,13 @@ function parseCategory(value: unknown): Category {
 const optionalCount = (value: unknown): number | undefined =>
   value === undefined ? undefined : Math.max(asInteger(value), 0);
 
+/** A date-time string as epoch milliseconds; anything missing or unreadable is "no value". */
+const optionalTime = (value: unknown): number | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : time;
+};
+
 /** Converts the API's product shape into the app's, so screens do not depend on API field names. */
 function parseProduct(value: unknown): Product {
   const dto = asObject(value);
@@ -58,6 +65,8 @@ function parseProduct(value: unknown): Product {
     comboComponents: dto.comboComponents === undefined ? [] : asArray(dto.comboComponents, value => {const c=asObject(value);return {productId:asString(c.productId),productName:asString(c.productName),quantity:asInteger(c.quantity),availableQuantity:asInteger(c.availableQuantity)};}),
     mrp: asInteger(dto.mrpPaise),
     sellingPrice: asInteger(dto.sellingPricePaise),
+    regularPrice: optionalCount(dto.regularPricePaise),
+    saleEndsAt: optionalTime(dto.saleEndsAt),
     stockQuantity: Math.max(asInteger(dto.availableQuantity), 0),
     readyQuantity: optionalCount(dto.readyQuantity),
     isFeatured: asBoolean(dto.isFeatured),

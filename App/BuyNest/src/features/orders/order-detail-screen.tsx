@@ -98,7 +98,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
         </SectionCard>
 
         <SectionCard title="Order Status">
-          <OrderTimeline status={order.orderStatus} history={order.statusHistory} />
+          <OrderTimeline status={order.orderStatus} history={order.statusHistory} cancelledBy={order.cancelledBy} />
         </SectionCard>
 
         {/* Names and prices are the server's purchase-time snapshot, not today's catalogue. */}

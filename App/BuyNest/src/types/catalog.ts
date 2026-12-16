@@ -5,7 +5,7 @@ export type Category = {
   description: string;
   imageUrl: string | null;
   displayOrder: number;
-  /** Null for a top-level category; a subcategory points at its parent (one level only). */
+  /** Null for a top-level category; a subcategory points at its parent, at any depth. */
   parentId: string | null;
 };
 
@@ -34,7 +34,12 @@ export type Product = {
   /** Video addresses. Missing in carts saved by older versions of the app. */
   videos?: string[];
   mrp: number;
+  /** What the customer pays now: the sale price while a timed sale runs. */
   sellingPrice: number;
+  /** The price without the sale. Missing from older servers and saved carts. */
+  regularPrice?: number;
+  /** When a running sale ends, as epoch milliseconds. Only set while a sale is running. */
+  saleEndsAt?: number;
   /** Units a customer can order right now (stock minus units held by other orders). */
   stockQuantity: number;
   /**

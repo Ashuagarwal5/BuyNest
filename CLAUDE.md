@@ -136,7 +136,7 @@ DoorKart
 
 Expo SDK:
 
-57
+58
 
 Expo Router is being used.
 
@@ -236,7 +236,7 @@ Next.js
 TypeScript
 Tailwind CSS
 
-Use the existing Admin/Frontend directory if appropriate.
+Use the existing Admin/Frontend directory if appropriate. It is currently written in JavaScript.
 
 Do not build the Admin UI until requested or until the mobile foundation/backend requires it.
 

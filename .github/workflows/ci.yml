@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Some backend tests exercise the mobile app's logic, so it is installed too.
+      - run: npm ci
+        working-directory: App/BuyNest
+      - run: npm ci
+        working-directory: Backend
+      - run: npm run typecheck
+        working-directory: Backend
+      - run: npm run lint
+        working-directory: Backend
+      - run: npm test
+        working-directory: Backend
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: App/BuyNest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Admin/Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000

@@ -9,10 +9,10 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { Screen } from '@/components/ui/screen';
 import { SearchBar } from '@/components/ui/search-bar';
 import { SectionHeader } from '@/components/ui/section-header';
-import { Radius, Spacing } from '@/constants/theme';
+import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { CategoryCard } from '@/features/catalog/components/category-card';
 import { ProductRail } from '@/features/home/components/product-rail';
-import { PromoBanner } from '@/features/home/components/promo-banner';
+import { HeroCarousel } from '@/features/home/components/hero-carousel';
 import { useApiData } from '@/hooks/use-api-data';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchCategories, fetchProducts } from '@/services/api/catalog-api';
@@ -57,17 +57,17 @@ export function HomeScreen() {
             contentFit="contain"
             accessibilityIgnoresInvertColors
           />
-          <AppText variant="title" color="primary" accessibilityRole="header">
+          <AppText variant="heading" color="primary" accessibilityRole="header" style={styles.brandName}>
             DoorKart
           </AppText>
         </View>
-        <View style={styles.delivery}>
-          <Icon name="location" size={20} color="primary" />
+        <View style={[styles.delivery, { backgroundColor: theme.primarySoft }]}>
+          <Icon name="location" size={18} color="primary" />
           <View>
-            <AppText variant="caption" color="textSecondary">
+            <AppText variant="overline" color="textSecondary" style={styles.deliveringTo}>
               Delivering to
             </AppText>
-            <AppText variant="captionStrong">Your local area</AppText>
+            <AppText variant="captionStrong" color="primary">Your local area</AppText>
           </View>
         </View>
       </View>
@@ -109,12 +109,7 @@ export function HomeScreen() {
         }>
         {header}
 
-        <View style={styles.padded}>
-          <PromoBanner
-            title="Everything you need, delivered locally."
-            subtitle="Stationery, gifts, toys, sports and decoration items."
-          />
-        </View>
+        <HeroCarousel />
 
         {categories.length > 0 ? (
           <View style={styles.section}>
@@ -157,11 +152,13 @@ export function HomeScreen() {
 
         <View style={styles.padded}>
           <View
-            style={[styles.service, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            style={[styles.service, { backgroundColor: theme.surface, borderColor: theme.border }, Shadows.card]}>
             {SERVICE_POINTS.map((point) => (
               <View key={point.label} style={styles.servicePoint}>
-                <Icon name={point.icon} size={20} color="primary" />
-                <AppText variant="caption" color="textSecondary" style={styles.serviceLabel}>
+                <View style={[styles.serviceIcon, { backgroundColor: theme.primarySoft }]}>
+                  <Icon name={point.icon} size={18} color="primary" />
+                </View>
+                <AppText variant="captionStrong" style={styles.serviceLabel}>
                   {point.label}
                 </AppText>
               </View>
@@ -180,9 +177,24 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   logo: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.medium,
+  },
+  brandName: {
+    fontSize: 22,
+    lineHeight: 28,
+  },
+  deliveringTo: {
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  serviceIcon: {
     width: 36,
     height: 36,
-    borderRadius: Radius.small,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     paddingVertical: Spacing.three,
@@ -204,7 +216,10 @@ const styles = StyleSheet.create({
   delivery: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
+    gap: Spacing.two,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
   },
   section: {
     gap: Spacing.three,
@@ -221,7 +236,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.three,
     padding: Spacing.three,
-    borderRadius: Radius.large,
+    borderRadius: Radius.xlarge,
     borderWidth: StyleSheet.hairlineWidth,
   },
   servicePoint: {

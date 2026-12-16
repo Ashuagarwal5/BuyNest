@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/app-text';
 import { Icon } from '@/components/ui/icon';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
-import { getCategoryIcon } from '@/features/catalog/category-visuals';
+import { getCategoryIcon, getCategoryTone } from '@/features/catalog/category-visuals';
 import { useTheme } from '@/hooks/use-theme';
 import type { Category } from '@/types/catalog';
 
@@ -17,6 +17,7 @@ type CategoryCardProps = {
 export function CategoryCard({ category, variant = 'card' }: CategoryCardProps) {
   const theme = useTheme();
   const icon = getCategoryIcon(category.slug);
+  const tone = getCategoryTone(category.slug);
 
   return (
     <Link href={{ pathname: '/category/[slug]', params: { slug: category.slug } }} asChild>
@@ -27,8 +28,8 @@ export function CategoryCard({ category, variant = 'card' }: CategoryCardProps) 
         {({ pressed }) =>
           variant === 'tile' ? (
             <View style={[styles.tile, pressed && styles.pressed]}>
-              <View style={[styles.tileIcon, { backgroundColor: theme.primarySoft }]}>
-                <Icon name={icon} size={30} color="primary" />
+              <View style={[styles.tileIcon, { backgroundColor: theme[tone.background] }]}>
+                <Icon name={icon} size={30} color={tone.foreground} />
               </View>
               <AppText variant="captionStrong" numberOfLines={2} style={styles.tileName}>
                 {category.name}
@@ -41,8 +42,8 @@ export function CategoryCard({ category, variant = 'card' }: CategoryCardProps) 
                 { backgroundColor: theme.surface, borderColor: theme.border },
                 pressed && styles.pressed,
               ]}>
-              <View style={[styles.cardIcon, { backgroundColor: theme.primarySoft }]}>
-                <Icon name={icon} size={40} color="primary" />
+              <View style={[styles.cardIcon, { backgroundColor: theme[tone.background] }]}>
+                <Icon name={icon} size={40} color={tone.foreground} />
               </View>
               <AppText variant="bodyStrong" numberOfLines={1}>
                 {category.name}
@@ -58,7 +59,7 @@ export function CategoryCard({ category, variant = 'card' }: CategoryCardProps) 
   );
 }
 
-const TILE_WIDTH = 84;
+const TILE_WIDTH = 80;
 
 const styles = StyleSheet.create({
   pressed: {
@@ -72,9 +73,9 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   tileIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: Radius.large,
+    width: 68,
+    height: 68,
+    borderRadius: Radius.xlarge - 4,
     alignItems: 'center',
     justifyContent: 'center',
   },

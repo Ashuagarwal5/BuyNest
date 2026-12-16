@@ -46,6 +46,8 @@ const ICONS = {
   toys: symbol('teddybear.fill', 'toys'),
   sports: symbol('sportscourt.fill', 'sports_cricket'),
   decoration: symbol('sparkles', 'celebration'),
+  filter: symbol('line.3.horizontal.decrease', 'tune'),
+  sort: symbol('arrow.up.arrow.down', 'swap_vert'),
 } as const satisfies Record<string, PlatformSymbol>;
 
 export type IconName = keyof typeof ICONS;

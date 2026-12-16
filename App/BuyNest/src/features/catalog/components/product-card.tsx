@@ -4,9 +4,11 @@ import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from 'rea
 import { AppText } from '@/components/ui/app-text';
 import { Icon } from '@/components/ui/icon';
 import { QuantitySelector } from '@/components/ui/quantity-selector';
-import { MinTouchTarget, Radius, Shadows, Spacing } from '@/constants/theme';
+import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useCart } from '@/features/cart/cart-context';
 import { ProductImage } from '@/features/catalog/components/product-image';
+import { SaleCountdown } from '@/features/catalog/components/sale-countdown';
+import { useSale } from '@/features/catalog/use-sale';
 import { getStockStatus } from '@/features/catalog/stock-status';
 import { WishlistButton } from '@/features/wishlist/components/wishlist-button';
 import { useTheme } from '@/hooks/use-theme';
@@ -19,16 +21,21 @@ type ProductCardProps = {
 };
 
 /**
- * A product in a list or row: a large picture with the discount and "New" tags and the wishlist
- * heart on it, then the category, name, price, and one clear way to add it to the cart.
+ * A compact product tile: picture with tags (discount, new, low stock) and the wishlist heart on
+ * it, then the category, name, and one row with the price on the left and a round add / quantity
+ * control on the right. Nothing else, so cards stay short and scannable.
  */
 export function ProductCard({ product, style }: ProductCardProps) {
   const theme = useTheme();
   const { getQuantity, getAvailableQuantity, addItem, increment, decrement } = useCart();
   const quantityInCart = getQuantity(product.id);
   const isOutOfStock = product.stockQuantity <= 0;
-  const discount = getDiscountPercent(product.mrp, product.sellingPrice);
+  const sale = useSale(product);
+  const price = sale.sellingPrice;
+  const discount = getDiscountPercent(product.mrp, price);
   const stockStatus = getStockStatus(product);
+  const isLowStock = !isOutOfStock && stockStatus.color === 'accent';
+  const canAdd = getAvailableQuantity(product) > 0;
 
   return (
     <View
@@ -36,7 +43,7 @@ export function ProductCard({ product, style }: ProductCardProps) {
       <Link href={{ pathname: '/product/[id]', params: { id: product.id } }} asChild>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`${product.name}, ${formatCurrency(product.sellingPrice)}${isOutOfStock ? ', out of stock' : stockStatus.color === 'accent' ? `, ${stockStatus.label.toLowerCase()}` : ''}`}
+          accessibilityLabel={`${product.name}, ${formatCurrency(price)}${sale.remainingMs !== null ? ', sale ends soon' : ''}${isOutOfStock ? ', out of stock' : isLowStock ? `, ${stockStatus.label.toLowerCase()}` : ''}`}
           style={({ pressed }) => pressed && styles.pressed}>
           <View>
             <ProductImage product={product} style={styles.image} />
@@ -52,7 +59,13 @@ export function ProductCard({ product, style }: ProductCardProps) {
                   </AppText>
                 </View>
               ) : null}
-              {product.kind === 'COMBO' ? <View style={[styles.tag, {backgroundColor: theme.primary}]}><AppText variant="captionStrong" color="textOnPrimary" style={styles.tagText}>COMBO</AppText></View> : null}
+              {product.kind === 'COMBO' ? (
+                <View style={[styles.tag, { backgroundColor: theme.primary }]}>
+                  <AppText variant="captionStrong" color="textOnPrimary" style={styles.tagText}>
+                    COMBO
+                  </AppText>
+                </View>
+              ) : null}
               {product.isNew ? (
                 <View style={[styles.tag, { backgroundColor: theme.primary }]}>
                   <AppText variant="captionStrong" color="textOnPrimary" style={styles.tagText}>
@@ -61,6 +74,14 @@ export function ProductCard({ product, style }: ProductCardProps) {
                 </View>
               ) : null}
             </View>
+
+            {isLowStock ? (
+              <View style={[styles.lowStock, { backgroundColor: theme.surface }]} pointerEvents="none">
+                <AppText variant="captionStrong" color="accent" style={styles.tagText}>
+                  {stockStatus.label}
+                </AppText>
+              </View>
+            ) : null}
 
             {isOutOfStock ? (
               <View style={styles.soldOut} pointerEvents="none">
@@ -74,35 +95,11 @@ export function ProductCard({ product, style }: ProductCardProps) {
           </View>
 
           <View style={styles.body}>
-            <AppText variant="caption" color="textSecondary" numberOfLines={1}>
+            <AppText variant="overline" color="textSecondary" numberOfLines={1} style={styles.category}>
               {product.categoryName}
             </AppText>
-            <AppText variant="bodyStrong" numberOfLines={2} style={styles.name}>
+            <AppText numberOfLines={2} style={styles.name}>
               {product.name}
-            </AppText>
-
-            <View style={styles.priceRow}>
-              <AppText variant="heading" style={styles.price}>
-                {formatCurrency(product.sellingPrice)}
-              </AppText>
-              {discount > 0 ? (
-                <AppText
-                  variant="caption"
-                  color="textSecondary"
-                  accessibilityLabel={`MRP ${formatCurrency(product.mrp)}`}
-                  style={styles.mrp}>
-                  {formatCurrency(product.mrp)}
-                </AppText>
-              ) : null}
-            </View>
-
-            {/* Always one line tall, so cards in a row stay the same height. */}
-            <AppText
-              variant="caption"
-              color={stockStatus.color === 'accent' ? 'accent' : 'textSecondary'}
-              numberOfLines={1}
-              style={styles.stock}>
-              {isOutOfStock ? ' ' : stockStatus.label}
             </AppText>
           </View>
         </Pressable>
@@ -112,60 +109,76 @@ export function ProductCard({ product, style }: ProductCardProps) {
       <WishlistButton productId={product.id} productName={product.name} style={styles.heart} />
 
       <View style={styles.footer}>
-        {isOutOfStock ? (
-          <View
-            style={[
-              styles.addButton,
-              styles.addButtonDisabled,
-              { backgroundColor: theme.background, borderColor: theme.border },
-            ]}>
-            <AppText variant="captionStrong" color="textSecondary">
-              Unavailable
+        <View style={styles.priceBlock}>
+          <AppText
+            color={sale.remainingMs !== null ? 'danger' : undefined}
+            numberOfLines={1}
+            style={styles.price}>
+            {formatCurrency(price)}
+          </AppText>
+          {discount > 0 ? (
+            <AppText
+              variant="caption"
+              color="textSecondary"
+              accessibilityLabel={`MRP ${formatCurrency(product.mrp)}`}
+              style={styles.mrp}>
+              {formatCurrency(product.mrp)}
             </AppText>
-          </View>
-        ) : quantityInCart > 0 ? (
+          ) : null}
+        </View>
+
+        {isOutOfStock ? null : quantityInCart > 0 ? (
           <QuantitySelector
-            size="small"
+            size="compact"
             quantity={quantityInCart}
             onIncrement={() => increment(product)}
             onDecrement={() => decrement(product)}
-            canIncrement={getAvailableQuantity(product) > 0}
+            canIncrement={canAdd}
           />
         ) : (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Add ${product.name} to cart`}
             onPress={() => addItem(product)}
-            disabled={getAvailableQuantity(product) <= 0}
+            disabled={!canAdd}
+            hitSlop={Spacing.one}
             style={({ pressed }) => [
               styles.addButton,
-              { backgroundColor: theme.primary, borderColor: theme.primary },
+              { backgroundColor: theme.primary },
+              Shadows.button,
               pressed && styles.pressed,
+              !canAdd && styles.disabled,
             ]}>
-            <Icon name="add" size={18} color="textOnPrimary" />
-            <AppText variant="captionStrong" color="textOnPrimary">
-              Add to cart
-            </AppText>
+            <Icon name="add" size={22} color="textOnPrimary" />
           </Pressable>
         )}
       </View>
+      {sale.remainingMs !== null ? (
+        <View style={styles.sale}>
+          <SaleCountdown remainingMs={sale.remainingMs} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radius.large,
+    borderRadius: Radius.xlarge - 4,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     ...Shadows.card,
   },
   pressed: {
-    opacity: 0.85,
+    opacity: 0.9,
+    transform: [{ scale: 0.97 }],
+  },
+  disabled: {
+    opacity: 0.4,
   },
   image: {
     width: '100%',
-    aspectRatio: 1,
+    aspectRatio: 1.12,
   },
   // Fades a sold-out picture so the card reads as unavailable at a glance.
   dim: {
@@ -182,12 +195,20 @@ const styles = StyleSheet.create({
   tag: {
     paddingHorizontal: Spacing.two,
     paddingVertical: 3,
-    borderRadius: Radius.small,
+    borderRadius: Radius.pill,
   },
   tagText: {
     fontSize: 11,
     lineHeight: 14,
     letterSpacing: 0.3,
+  },
+  lowStock: {
+    position: 'absolute',
+    left: Spacing.two,
+    bottom: Spacing.two,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
   },
   // Over the top-right corner of the picture, above the link.
   heart: {
@@ -207,46 +228,54 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
   },
   body: {
-    padding: Spacing.three,
-    paddingBottom: Spacing.two,
-    gap: Spacing.half,
+    paddingHorizontal: Spacing.three - 4,
+    paddingTop: Spacing.two + 2,
+    gap: 2,
+  },
+  category: {
+    fontSize: 10,
+    lineHeight: 13,
   },
   name: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '600',
     // Two lines reserved so a one-line name does not make its card shorter than its neighbour.
-    minHeight: 44,
-  },
-  priceRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    columnGap: Spacing.two,
-    marginTop: Spacing.one,
-  },
-  price: {
-    fontWeight: '700',
-  },
-  mrp: {
-    textDecorationLine: 'line-through',
-  },
-  stock: {
-    minHeight: 18,
+    minHeight: 38,
   },
   footer: {
-    paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.three,
-    minHeight: MinTouchTarget + Spacing.three,
-    justifyContent: 'flex-end',
-  },
-  addButton: {
-    minHeight: MinTouchTarget,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.one,
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three - 4,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.three - 4,
+    minHeight: 60,
   },
-  addButtonDisabled: {
-    opacity: 0.8,
+  priceBlock: {
+    flexShrink: 1,
+  },
+  price: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  mrp: {
+    fontSize: 12,
+    lineHeight: 15,
+    textDecorationLine: 'line-through',
+  },
+  sale: {
+    paddingHorizontal: Spacing.three - 4,
+    paddingBottom: Spacing.two,
+  },
+  addButton: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

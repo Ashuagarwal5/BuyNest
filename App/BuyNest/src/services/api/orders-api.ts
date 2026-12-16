@@ -48,6 +48,8 @@ export type CreateOrderRequest = {
   deliveryAreaId: string;
   items: { productId: string; variantId?: string; quantity: number }[];
   paymentMethod: PaymentMethod;
+  /** The total shown at checkout. The server refuses the order if its own total differs. */
+  expectedTotalPaise?: number;
 };
 
 function parseOrder(value: unknown): Order {
@@ -96,6 +98,7 @@ function parseOrder(value: unknown): Order {
         createdAt: asString(event.createdAt),
       };
     }),
+    cancelledBy: dto.cancelledBy === 'CUSTOMER' || dto.cancelledBy === 'SHOP' ? dto.cancelledBy : null,
     createdAt: asString(dto.createdAt),
   };
 }
