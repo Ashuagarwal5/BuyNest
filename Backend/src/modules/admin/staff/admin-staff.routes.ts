@@ -10,6 +10,8 @@ import { isUniqueViolation } from '../../../lib/prisma-errors.js';
 import { getAdmin, requireRole } from '../../../middleware/admin-auth.js';
 import { hashPassword, validateNewPassword } from '../auth/password.js';
 import { revokeAllSessions } from '../auth/session.js';
+import { openWorkOf } from '../riders/riders.service.js';
+import { cashInHand } from '../riders/rider-cash.service.js';
 
 /**
  * Staff accounts. Super admins only: they create logins, switch them on and off, and set a
@@ -33,7 +35,7 @@ const staffSelect = {
   createdAt: true,
 } as const;
 
-const roleSchema = z.enum(['SUPER_ADMIN', 'ADMIN']);
+const roleSchema = z.enum(['SUPER_ADMIN', 'ADMIN', 'RIDER']);
 const nameSchema = z.string().trim().min(1).max(100);
 const passwordSchema = z.string().min(1).max(200);
 
@@ -109,6 +111,22 @@ adminStaffRouter.patch('/:id', async (req, res) => {
   }
 
   const updated = await prisma.$transaction(async (tx) => {
+    // A rider who still holds deliveries or pickups keeps them until they are moved to someone else,
+    // so nothing is left with an account that can no longer sign in or see them.
+    const current = await tx.adminUser.findUnique({ where: { id }, select: { role: true } });
+    const leavesRiderWork = current?.role === 'RIDER' && (body.isActive === false || (body.role !== undefined && body.role !== 'RIDER'));
+    if (leavesRiderWork) {
+      await tx.$queryRaw`SELECT "id" FROM "AdminUser" WHERE "id" = ${id} FOR UPDATE`;
+      const open = await openWorkOf(tx, id);
+      if (open.deliveries + open.pickups > 0) {
+        throw new AppError(409, 'RIDER_HAS_OPEN_WORK', `This rider still has ${open.deliveries} open deliveries and ${open.pickups} open pickups. Move them to another rider first.`, open);
+      }
+      // Cash the rider still holds must be handed over (or corrected) first, so no money is left with a closed account.
+      const held = await cashInHand(tx, id);
+      if (held !== 0) {
+        throw new AppError(409, 'RIDER_HOLDS_CASH', `This rider still holds ${held} paise in cash. Record the handover first.`, { cashInHandPaise: held });
+      }
+    }
     const { count } = await tx.adminUser.updateMany({
       where: { id },
       data: {

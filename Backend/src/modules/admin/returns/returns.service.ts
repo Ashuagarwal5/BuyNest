@@ -7,11 +7,14 @@ import { shopDateRange, shopDayKey, shopDayRange } from '../../../lib/time.js';
 import type { AdminContext } from '../auth/session.js';
 import { emitReturnEvents } from '../../notifications/emitters.js';
 import { EVENT_KEYS, type EventKey } from '../../notifications/events.js';
+import { netCashBetween } from '../payments/payments.service.js';
+import { activeRider, assignPickupInTx } from '../riders/riders.service.js';
+import { recordRefundPaidInTx } from '../riders/rider-cash.service.js';
 import type { CreateReturnInput, PickupsQuery, ReturnActionInput, ReturnListQuery } from './returns.schemas.js';
 
 // The delivery address snapshot is included so a pickup can be planned from the case alone.
-const orderSelect = { id: true, orderNumber: true, customerId: true, customerName: true, customerPhone: true, grandTotalPaise: true, orderStatus: true, paymentStatus: true, paymentMethod: true, deliveredAt: true, paymentCollectedAt: true, addressLine1: true, addressLine2: true, area: true, landmark: true, city: true, pincode: true } satisfies Prisma.OrderSelect;
-const include = { order: { select: orderSelect }, items: { include: { components: true, orderItem: { select: { productId: true, productName: true, sku: true, packLabel: true, quantity: true, unitPricePaise: true } } }, orderBy: { id: 'asc' } }, events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } satisfies Prisma.ReturnCaseInclude;
+const orderSelect = { id: true, orderNumber: true, customerId: true, customerName: true, customerPhone: true, grandTotalPaise: true, orderStatus: true, paymentStatus: true, paymentMethod: true, deliveredAt: true, paymentCollectedAt: true, amountPaidPaise: true, addressLine1: true, addressLine2: true, area: true, landmark: true, city: true, pincode: true } satisfies Prisma.OrderSelect;
+const include = { order: { select: orderSelect }, pickupRider: { select: { id: true, name: true } }, items: { include: { components: true, orderItem: { select: { productId: true, productName: true, sku: true, packLabel: true, quantity: true, unitPricePaise: true } } }, orderBy: { id: 'asc' } }, events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } satisfies Prisma.ReturnCaseInclude;
 type Case = Prisma.ReturnCaseGetPayload<{ include: typeof include }>;
 type OrderRow = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -30,7 +33,8 @@ function dto(row: Case) {
     goodsStage: row.goodsStage, refundTiming: row.refundTiming,
     pickupScheduledFor: row.pickupScheduledFor, pickupSlot: row.pickupSlot, pickupAssigneeName: row.pickupAssigneeName,
     pickupAttempts: row.pickupAttempts, pickedUpAt: row.pickedUpAt, pickedUpByName: row.pickedUpByName,
-    refundPaidAt: row.refundPaidAt, refundPaidByName: row.refundPaidByName,
+    refundPaidAt: row.refundPaidAt, refundPaidByName: row.refundPaidByName, refundMethod: row.refundMethod,
+    pickupRider: row.pickupRider,
     order: row.order, items: row.items,
     events: row.events.map(event => ({ id: event.id, caseId: event.caseId, action: event.action,
       adminId: event.adminId, adminName: event.adminName, performedByName: event.performedByName, performedAt: event.performedAt,
@@ -53,7 +57,8 @@ async function moneySummary(tx: TransactionClient, order: OrderRow) {
   const owed = await tx.returnCase.aggregate({ where: { orderId: order.id, status: 'APPROVED', refundPaidAt: null }, _sum: { approvedAmountPaise: true } });
   const completedRefundPaise = paid._sum.approvedAmountPaise ?? 0;
   const approvedAwaitingPaise = owed._sum.approvedAmountPaise ?? 0;
-  const collectedPaise = order.paymentStatus === 'COLLECTED' && order.paymentCollectedAt ? order.grandTotalPaise : 0;
+  // What the customer actually paid, by any method (cash at the door, an advance by UPI, ...).
+  const collectedPaise = order.amountPaidPaise;
   return { collectedPaise, completedRefundPaise, approvedAwaitingPaise, remainingRefundablePaise: Math.max(0, collectedPaise - completedRefundPaise - approvedAwaitingPaise), netCashRetainedPaise: collectedPaise - completedRefundPaise };
 }
 /** Paying `amount` (already counted as owed on this order) must stay within the cash actually collected. */
@@ -66,6 +71,7 @@ type Performed = { name: string; at: Date };
  * Who physically did a doorstep step, and when. Defaults to the recording admin, now. The time may be earlier
  * than the case itself (goods taken back first, recorded later) but never before the order was delivered.
  */
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function performed(input: { performedByName?: string; performedAt?: Date }, admin: AdminContext, row: Case, now: Date): Performed {
   const at = input.performedAt ?? now;
   if (at.getTime() > now.getTime() + FUTURE_GRACE_MS) throw unprocessable('RETURN_INVALID_TIME', 'This cannot be recorded as happening in the future.');
@@ -132,7 +138,8 @@ export async function createReturn(input: CreateReturnInput, admin: AdminContext
  * (goodsStage) and the cash refund (refundPaidAt). The case completes by itself once every track that
  * applies is finished.
  */
-export async function actOnReturn(id: string, input: ReturnActionInput, admin: AdminContext) {
+/** `onlyForRiderId`: the rider app's door, which may only act on that rider's own pickups. */
+export async function actOnReturn(id: string, input: ReturnActionInput, admin: AdminContext, options: { onlyForRiderId?: string } = {}) {
   const normalized = input.action === 'RECEIVE' ? { ...input, items: [...input.items].sort((a,b) => a.itemId.localeCompare(b.itemId)) } : input;
   const hash = fingerprint(normalized);
   try {
@@ -142,6 +149,8 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
       // All case mutations serialize on the order, then touch case/items/products in that order.
       const order = await lockOrder(tx, ref.orderId);
       const row = await tx.returnCase.findUniqueOrThrow({ where: { id }, include });
+      // Checked under the order lock, so a pickup moved to another rider meanwhile is refused.
+      if (options.onlyForRiderId && row.pickupRiderId !== options.onlyForRiderId) throw notFound('RETURN_NOT_FOUND', 'This pickup is not on your list.');
       const prior = await tx.returnCaseEvent.findUnique({ where: { caseId_requestId: { caseId: id, requestId: input.requestId } } });
       if (prior) {
         if (prior.requestFingerprint !== hash) throw conflict('IDEMPOTENCY_CONFLICT', 'This action key was used for different details.');
@@ -160,7 +169,7 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
           if (input.approvedAmountPaise > row.requestedAmountPaise || ((row.kind === 'RETURN_ONLY') !== (input.approvedAmountPaise === 0))) throw unprocessable('REFUND_LIMIT_EXCEEDED', 'Approved amount must match the case type and cannot exceed the request.');
           if (input.refundTiming === 'AT_PICKUP' && row.kind !== 'RETURN_REFUND') throw unprocessable('RETURN_NOT_ALLOWED', 'Only a return with a cash refund can be paid at the door.');
           const summary = await moneySummary(tx, order);
-          if (input.approvedAmountPaise > summary.remainingRefundablePaise) throw unprocessable('REFUND_LIMIT_EXCEEDED', 'Record cash collection first. Approved and completed refunds cannot exceed collected cash.');
+          if (input.approvedAmountPaise > summary.remainingRefundablePaise) throw unprocessable('REFUND_LIMIT_EXCEEDED', 'Refunds cannot exceed what the customer has paid for this order. Record the payment first.');
           await tx.returnCase.update({ where: { id }, data: { status: 'APPROVED', approvedAmountPaise: input.approvedAmountPaise, approvedAt: now, refundTiming: input.refundTiming } });
           details = { approvedAmountPaise: input.approvedAmountPaise, refundTiming: input.refundTiming };
           keys = [EVENT_KEYS.RETURN_APPROVED]; eventAmount = input.approvedAmountPaise; break;
@@ -174,8 +183,14 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
           requireGoodsWithCustomer(row);
           if (input.pickupDate < shopDayKey(now)) throw unprocessable('RETURN_INVALID_TIME', 'Pick a pickup day from today onwards.');
           const pickupScheduledFor = shopDateRange(input.pickupDate, undefined).start!;
-          await tx.returnCase.update({ where: { id }, data: { goodsStage: 'PICKUP_SCHEDULED', pickupScheduledFor, pickupSlot: input.pickupSlot ?? null, pickupAssigneeName: input.assigneeName ?? null } });
-          details = { pickupDate: input.pickupDate, pickupSlot: input.pickupSlot ?? null, assigneeName: input.assigneeName ?? null, rescheduled: row.goodsStage === 'PICKUP_SCHEDULED' };
+          // A rider account takes the pickup (with history; the step's note is the reason if it moves from
+          // another rider). Otherwise a free-text name is kept, as before riders existed.
+          // riderId null takes it off its rider (someone else, or nobody yet, goes instead).
+          if (input.riderId !== undefined) await assignPickupInTx(tx, id, { requestId: input.requestId, riderId: input.riderId, reason: input.note }, admin);
+          const rider = input.riderId ? await tx.adminUser.findUniqueOrThrow({ where: { id: input.riderId }, select: { name: true } }) : null;
+          const assigneeName = rider?.name ?? input.assigneeName ?? null;
+          await tx.returnCase.update({ where: { id }, data: { goodsStage: 'PICKUP_SCHEDULED', pickupScheduledFor, pickupSlot: input.pickupSlot ?? null, pickupAssigneeName: assigneeName } });
+          details = { pickupDate: input.pickupDate, pickupSlot: input.pickupSlot ?? null, assigneeName, riderId: input.riderId ?? null, rescheduled: row.goodsStage === 'PICKUP_SCHEDULED' };
           keys = [EVENT_KEYS.RETURN_PICKUP_SCHEDULED]; break;
         }
         case 'PICKUP_FAILED': {
@@ -188,13 +203,20 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
         case 'PICK_UP': {
           requireGoodsWithCustomer(row);
           by = performed(input, admin, row, now);
+          // The assigned rider went, unless the step names someone else.
+          const riderWent = row.pickupRider && (!input.performedByName || sameName(input.performedByName, row.pickupRider.name)) ? row.pickupRider : null;
+          if (riderWent) by = { ...by, name: riderWent.name };
           const paysNow = row.refundTiming === 'AT_PICKUP' && amount > 0;
           if (paysNow !== Boolean(input.payoutReference)) throw fail(paysNow ? 'This refund is paid at the door: record the receipt number of the cash handed back.' : 'This refund is paid after inspection at the shop. Do not record a payout at pickup.');
           if (paysNow) await assertPayable(tx, order, amount);
           await tx.returnCase.update({ where: { id }, data: { goodsStage: 'PICKED_UP', pickedUpAt: by.at, pickedUpByName: by.name, pickupAttempts: { increment: 1 },
             ...(paysNow ? { refundPaidAt: by.at, refundPaidByName: by.name, payoutReference: input.payoutReference } : {}) } });
           reference = paysNow ? input.payoutReference! : null;
-          details = { refundPaidPaise: paysNow ? amount : 0, payoutReference: reference };
+          // Cash handed back at the door by the rider who went comes out of the cash that rider holds.
+          if (paysNow && riderWent) {
+            await recordRefundPaidInTx(tx, { riderId: riderWent.id, orderId: order.id, returnCaseId: id, amountPaise: amount, admin, happenedAt: by.at });
+          }
+          details = { refundPaidPaise: paysNow ? amount : 0, payoutReference: reference, paidByRiderId: paysNow && riderWent ? riderWent.id : null };
           keys = paysNow ? [EVENT_KEYS.RETURN_PICKED_UP, EVENT_KEYS.REFUND_COMPLETED] : [EVENT_KEYS.RETURN_PICKED_UP]; break;
         }
         case 'RECEIVE': {
@@ -256,9 +278,16 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
           if (!goodsReady) throw fail('Record receipt and inspection of the goods before paying the refund.');
           by = performed(input, admin, row, now);
           await assertPayable(tx, order, amount);
-          await tx.returnCase.update({ where: { id }, data: { refundPaidAt: by.at, refundPaidByName: by.name, payoutReference: input.payoutReference } });
+          // A rider handing the refund over pays it from the cash they hold; only cash can come from a rider.
+          const payingRider = input.paidByRiderId ? await activeRider(tx, input.paidByRiderId) : null;
+          if (payingRider && input.method !== 'CASH') throw unprocessable('PAYMENT_NOT_ALLOWED', 'A rider can only hand back cash.');
+          if (payingRider && !input.performedByName) by = { ...by, name: payingRider.name };
+          await tx.returnCase.update({ where: { id }, data: { refundPaidAt: by.at, refundPaidByName: by.name, payoutReference: input.payoutReference, refundMethod: input.method } });
+          if (payingRider) {
+            await recordRefundPaidInTx(tx, { riderId: payingRider.id, orderId: order.id, returnCaseId: id, amountPaise: amount, admin, happenedAt: by.at });
+          }
           reference = input.payoutReference;
-          details = { paidAmountPaise: amount, payoutReference: input.payoutReference, method: 'CASH' };
+          details = { paidAmountPaise: amount, payoutReference: input.payoutReference, method: input.method, paidByRiderId: payingRider?.id ?? null };
           keys = [EVENT_KEYS.REFUND_COMPLETED]; break;
         }
       }
@@ -345,10 +374,11 @@ export async function reconciliation(from?: string, to?: string) {
   const { start, end } = shopDateRange(from, to);
   const range = { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) };
   return prisma.$transaction(async tx => {
-    const cash = await tx.order.aggregate({ where: { paymentStatus: 'COLLECTED', paymentCollectedAt: { not: null, ...range } }, _sum: { grandTotalPaise: true } });
-    const refunds = await tx.returnCase.aggregate({ where: { refundPaidAt: { not: null, ...range } }, _sum: { approvedAmountPaise: true }, _count: true });
+    // Cash only: payments by UPI or bank, and refunds sent that way, never pass through the shop's cash.
+    const cashIn = await netCashBetween(start, end, tx);
+    const refunds = await tx.returnCase.aggregate({ where: { refundPaidAt: { not: null, ...range }, refundMethod: 'CASH' }, _sum: { approvedAmountPaise: true }, _count: true });
     const pending = await tx.returnCase.aggregate({ where: { status: 'APPROVED', refundPaidAt: null }, _sum: { approvedAmountPaise: true } });
-    const collectedPaise = cash._sum.grandTotalPaise ?? 0;
+    const collectedPaise = cashIn;
     const refundedPaise = refunds._sum.approvedAmountPaise ?? 0;
     return { from: from ?? null, to: to ?? null, collectedPaise, refundedPaise, netCashMovementPaise: collectedPaise - refundedPaise, approvedAwaitingPaise: pending._sum.approvedAmountPaise ?? 0, completedCases: refunds._count };
   }, { isolationLevel: 'RepeatableRead' });

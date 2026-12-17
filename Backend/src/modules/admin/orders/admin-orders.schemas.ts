@@ -26,6 +26,8 @@ export const listOrdersQuerySchema = z
     area: searchText,
     city: searchText,
     pincode: searchText,
+    /** A rider's deliveries, or "none" for orders no rider has yet. */
+    riderId: z.string().trim().min(1).max(100).optional(),
     /** First and last shop day (IST), YYYY-MM-DD, both inclusive. */
     from: shopDay.optional(),
     to: shopDay.optional(),
@@ -37,10 +39,16 @@ export const listOrdersQuerySchema = z
 
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 
-export const changeOrderStatusBodySchema = z.strictObject({
-  status: z.enum(OrderStatus),
-  note: optionalNote,
-});
+export const changeOrderStatusBodySchema = z
+  .strictObject({
+    status: z.enum(OrderStatus),
+    note: optionalNote,
+  })
+  // A failed delivery always says why: it decides whether to send the order again or cancel it.
+  .refine((body) => body.status !== 'DELIVERY_FAILED' || (body.note ?? '').trim().length >= 5, {
+    message: 'Say what happened (at least 5 characters).',
+    path: ['note'],
+  });
 
 export const reopenDeliveryBodySchema = z.strictObject({
   /** Required: the reason is the only record of why a delivered order was changed. */
@@ -50,4 +58,6 @@ export const reopenDeliveryBodySchema = z.strictObject({
 export const recordPaymentBodySchema = z.strictObject({
   paymentStatus: z.enum(PaymentStatus),
   note: optionalNote,
+  /** The rider who took the cash at the door; left out when it was taken at the counter or by shop staff. */
+  collectedByRiderId: z.string().trim().min(1).max(100).optional(),
 });

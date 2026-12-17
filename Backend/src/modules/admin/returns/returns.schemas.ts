@@ -23,12 +23,13 @@ const doneBy = {
 export const returnActionBody = z.discriminatedUnion('action', [
   z.strictObject({ ...common, action: z.literal('APPROVE'), approvedAmountPaise: money, refundTiming: z.enum(['AT_PICKUP', 'AFTER_INSPECTION']).default('AFTER_INSPECTION') }),
   z.strictObject({ ...common, action: z.literal('REJECT') }),
-  z.strictObject({ ...common, action: z.literal('SCHEDULE_PICKUP'), pickupDate: shopDay, pickupSlot: z.string().trim().min(2).max(40).optional(), assigneeName: z.string().trim().min(2).max(80).optional() }),
+  z.strictObject({ ...common, action: z.literal('SCHEDULE_PICKUP'), pickupDate: shopDay, pickupSlot: z.string().trim().min(2).max(40).optional(), assigneeName: z.string().trim().min(2).max(80).optional(), riderId: id.nullable().optional() }),
   z.strictObject({ ...common, ...doneBy, action: z.literal('PICKUP_FAILED') }),
   z.strictObject({ ...common, ...doneBy, action: z.literal('PICK_UP'), payoutReference: receipt.optional() }),
   z.strictObject({ ...common, action: z.literal('RECEIVE'), approvedAmountPaise: money.optional(), items: z.array(z.strictObject({ itemId: id, receivedQuantity: z.number().int().min(0).max(10000), sellableQuantity: z.number().int().min(0).max(10000), conditionNote: note, components: z.array(z.strictObject({ componentId: id, sellableQuantity: z.number().int().min(0).max(2147483647), conditionNote: note })).min(1).max(30).optional() })).min(1).max(100) }),
   z.strictObject({ ...common, action: z.literal('RESTOCK'), itemId: id }),
-  z.strictObject({ ...common, ...doneBy, action: z.literal('PAY_REFUND'), payoutReference: receipt }),
+  // How the refund went back; a cash refund is the default and the only one counted in cash reports.
+  z.strictObject({ ...common, ...doneBy, action: z.literal('PAY_REFUND'), payoutReference: receipt, method: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'OTHER']).default('CASH'), paidByRiderId: id.optional() }),
 ]);
 export const returnListQuery = z.strictObject({ ...paginationQuery, search: searchText, status: z.enum(['REQUESTED','APPROVED','REJECTED','COMPLETED']).optional(), kind: z.enum(['RETURN_ONLY','REFUND_ONLY','RETURN_REFUND']).optional(), goodsStage: z.enum(['NOT_NEEDED','WAITING','PICKUP_SCHEDULED','PICKED_UP','RECEIVED','WITH_CUSTOMER']).optional() });
 export const pickupsQuery = z.strictObject({ date: shopDay.optional() });

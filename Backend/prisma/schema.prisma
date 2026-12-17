@@ -35,6 +35,8 @@ enum PaymentStatus {
 enum AdminRole {
   SUPER_ADMIN
   ADMIN
+  // Delivery staff: only their own assigned deliveries and pickups, never the rest of the admin panel.
+  RIDER
 }
 
 enum InventoryTransactionType {
@@ -229,8 +231,14 @@ model Order {
   cancelledAt        DateTime?
   // Set when an admin marks the order DELIVERED. Revenue and "delivered today" use this.
   deliveredAt        DateTime?
-  // Set when an admin records the cash as collected. "Cash collected today" uses this.
+  // Set when the order becomes fully paid (paymentStatus COLLECTED).
   paymentCollectedAt DateTime?
+  // Money received for the order so far, net of advance refunds and reversals: the sum of its
+  // OrderPayment rows, kept in the same transaction. Below the total = partly paid (still PENDING).
+  amountPaidPaise    Int       @default(0)
+  // The rider who delivers it (a RIDER staff account); every change is kept in RiderAssignment.
+  riderId            String?
+  riderAssignedAt    DateTime?
 
   customer              Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
   account               Account?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -238,10 +246,15 @@ model Order {
   items                 OrderItem[]
   statusHistory         OrderStatusHistory[]
   paymentHistory        PaymentStatusHistory[]
+  payments              OrderPayment[]
+  rider                 AdminUser?             @relation("OrderRider", fields: [riderId], references: [id], onDelete: Restrict)
+  riderAssignments      RiderAssignment[]
+  riderCashEntries      RiderCashEntry[]
   returnCases           ReturnCase[]
   inventoryTransactions InventoryTransaction[]
 
   @@index([customerId])
+  @@index([riderId, orderStatus])
   @@index([accountId, createdAt, id])
   @@index([orderStatus, createdAt])
   @@index([createdAt])
@@ -273,6 +286,56 @@ model OrderItem {
   reviews Review[]
   @@index([orderId, productId])
   returnItems ReturnCaseItem[]
+}
+
+// How money actually moved for an order, whatever its checkout method (COD today).
+enum PaymentEntryMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+// RECEIVED: money in. REFUNDED: an advance handed back before delivery (returns of delivered goods are
+// return cases). REVERSED: cancels a RECEIVED entry recorded by mistake.
+enum PaymentEntryKind {
+  RECEIVED
+  REFUNDED
+  REVERSED
+}
+
+// Every movement of money for an order. Rows are permanent: a database trigger refuses UPDATE and DELETE,
+// so a mistake is corrected with a REVERSED row. The order's amountPaidPaise is their running sum.
+model OrderPayment {
+  id                 String             @id @default(cuid())
+  orderId            String
+  kind               PaymentEntryKind
+  method             PaymentEntryMethod
+  amountPaise        Int
+  reference          String?
+  note               String?
+  // Retry key: the same key with the same details returns the first result; different details are refused.
+  requestId          String             @unique
+  requestFingerprint String
+  // For REVERSED: the RECEIVED row it cancels (at most once).
+  reversesId         String?            @unique
+  recordedByAdminId  String?
+  recordedByName     String
+  // The rider who physically took this cash (null: taken at the counter or by shop staff). A reversal carries
+  // the same rider as the entry it cancels, so cash reports split counter and rider cash correctly.
+  collectedByRiderId String?
+  // When the money actually moved; createdAt is when it was recorded.
+  happenedAt         DateTime           @default(now())
+  createdAt          DateTime           @default(now())
+  order              Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  reverses           OrderPayment?      @relation("PaymentReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy         OrderPayment?      @relation("PaymentReversal")
+  collectedByRider   AdminUser?         @relation("PaymentCollector", fields: [collectedByRiderId], references: [id], onDelete: Restrict)
+  riderCashEntries   RiderCashEntry[]
+
+  @@index([orderId, happenedAt, id])
+  @@index([method, happenedAt])
 }
 
 enum ReturnCaseKind {
@@ -332,8 +395,15 @@ model ReturnCase {
   // A refund counts as paid from this moment, whether handed back at the door or at the shop.
   refundPaidAt         DateTime?
   refundPaidByName     String?
+  // How the refund was handed back. Only cash refunds count in cash reports.
+  refundMethod         PaymentEntryMethod @default(CASH)
+  // The rider who collects the goods (pickupAssigneeName keeps the name as written at the time).
+  pickupRiderId        String?
   updatedAt            DateTime @updatedAt
   order                Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  pickupRider          AdminUser? @relation("PickupRider", fields: [pickupRiderId], references: [id], onDelete: Restrict)
+  riderAssignments     RiderAssignment[]
+  riderCashEntries     RiderCashEntry[]
   items                ReturnCaseItem[]
   events               ReturnCaseEvent[]
   @@index([orderId, createdAt, id])
@@ -341,6 +411,7 @@ model ReturnCase {
   @@index([completedAt])
   @@index([refundPaidAt])
   @@index([goodsStage, pickupScheduledFor])
+  @@index([pickupRiderId])
 }
 
 model ReturnCaseItem {
@@ -453,6 +524,76 @@ model AdminUser {
   orderStatusHistory    OrderStatusHistory[]
   paymentStatusHistory  PaymentStatusHistory[]
   inventoryTransactions InventoryTransaction[]
+  deliveries            Order[]                @relation("OrderRider")
+  pickups               ReturnCase[]           @relation("PickupRider")
+  assignmentsFrom       RiderAssignment[]      @relation("AssignmentFrom")
+  assignmentsTo         RiderAssignment[]      @relation("AssignmentTo")
+  cashCollected         OrderPayment[]         @relation("PaymentCollector")
+  cashEntries           RiderCashEntry[]
+}
+
+// What a rider owes the shop in cash, as permanent entries (a trigger refuses UPDATE and DELETE).
+// Cash in hand = the sum of a rider's amounts: + cash collected, − cash refunds handed out, − cash handed to the
+// shop, ± Super Admin corrections. Every entry carries a retry key, so a retried request never counts twice.
+enum RiderCashEntryType {
+  COD_COLLECTED
+  REFUND_PAID
+  HANDOVER
+  CORRECTION
+}
+
+model RiderCashEntry {
+  id                 String             @id @default(cuid())
+  riderId            String
+  type               RiderCashEntryType
+  // Signed: positive adds to the cash the rider holds, negative takes from it.
+  amountPaise        Int
+  orderId            String?
+  returnCaseId       String?
+  // The order payment it comes from (cash collected, or the reversal of it).
+  orderPaymentId     String?            @unique
+  note               String?
+  requestId          String             @unique
+  requestFingerprint String
+  recordedByAdminId  String?
+  recordedByName     String
+  // When the cash actually moved; createdAt is when it was recorded.
+  happenedAt         DateTime           @default(now())
+  createdAt          DateTime           @default(now())
+  rider              AdminUser          @relation(fields: [riderId], references: [id], onDelete: Restrict)
+  order              Order?             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  returnCase         ReturnCase?        @relation(fields: [returnCaseId], references: [id], onDelete: Restrict)
+  orderPayment       OrderPayment?      @relation(fields: [orderPaymentId], references: [id], onDelete: Restrict)
+
+  @@index([riderId, happenedAt, id])
+  @@index([type, happenedAt])
+}
+
+// Every time a delivery or pickup is given to, moved between, or taken from a rider. Rows are permanent
+// (a trigger refuses UPDATE and DELETE), so the full history of who was responsible stays readable.
+model RiderAssignment {
+  id                 String      @id @default(cuid())
+  // Exactly one of the two: a delivery (order) or a pickup (return case).
+  orderId            String?
+  returnCaseId       String?
+  fromRiderId        String?
+  toRiderId          String?
+  // Required whenever a rider loses a task (reassigned or unassigned).
+  reason             String?
+  assignedByAdminId  String?
+  assignedByName     String
+  requestId          String      @unique
+  requestFingerprint String
+  createdAt          DateTime    @default(now())
+  order              Order?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  returnCase         ReturnCase? @relation(fields: [returnCaseId], references: [id], onDelete: Restrict)
+  fromRider          AdminUser?  @relation("AssignmentFrom", fields: [fromRiderId], references: [id], onDelete: Restrict)
+  toRider            AdminUser?  @relation("AssignmentTo", fields: [toRiderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt, id])
+  @@index([returnCaseId, createdAt, id])
+  @@index([toRiderId, createdAt])
+  @@index([fromRiderId, createdAt])
 }
 
 // A signed-in admin browser. The cookie holds a random token; only its SHA-256 is stored
