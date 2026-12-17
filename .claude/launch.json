@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "App/BuyNest", "run", "web", "--", "--clear", "--port", "8081"],
       "port": 8081
+    },
+    {
+      "name": "doorkart-admin",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "Admin/Frontend", "run", "dev"],
+      "port": 3000
     }
   ]
 }
