@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Radius, Spacing } from '@/constants/theme';
-import { useAuth } from '@/features/auth/auth-context';
+import { type SignOutOptions, useAuth } from '@/features/auth/auth-context';
 import { useTheme } from '@/hooks/use-theme';
 import { toApiError } from '@/services/api/api-error';
 
@@ -18,24 +18,37 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
   const { state, signOut, deleteAccount, retrySession } = useAuth();
   const [isBusy, setIsBusy] = useState(false);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: (options?: SignOutOptions) => Promise<void>, confirmLabel: string, options?: SignOutOptions) => {
     setIsBusy(true);
     try {
-      await action();
+      await action(options);
     } catch (error) {
-      Alert.alert('Could not finish', toApiError(error).message);
+      const apiError = toApiError(error);
+      if (apiError.code === 'UNSENT_ORDER') confirmDiscard(action, confirmLabel);
+      else Alert.alert('Could not finish', apiError.message);
     } finally {
       setIsBusy(false);
     }
   };
 
+  /** An order that may not have reached the shop is only removed from the phone once the customer agrees. */
+  const confirmDiscard = (action: (options?: SignOutOptions) => Promise<void>, confirmLabel: string) =>
+    Alert.alert(
+      'An order has not reached the shop yet',
+      'Continuing removes it from this phone. If it did reach the shop, you will find it under Orders when you sign in again. To keep it, stay signed in and send it again from Orders.',
+      [
+        { text: 'Stay signed in', style: 'cancel' },
+        { text: confirmLabel, style: 'destructive', onPress: () => void run(action, confirmLabel, { discardUnsentOrder: true }) },
+      ]
+    );
+
   const confirmDelete = () =>
     Alert.alert(
       'Delete your account?',
-      'This removes your sign-in and cannot be undone. Orders you have already placed stay with the shop so it can deliver them.',
+      'This removes your sign-in and cannot be undone, and clears your cart, wishlist and saved details from this phone. Orders you have already placed stay with the shop so it can deliver them.',
       [
         { text: 'Keep my account', style: 'cancel' },
-        { text: 'Delete account', style: 'destructive', onPress: () => void run(deleteAccount) },
+        { text: 'Delete account', style: 'destructive', onPress: () => void run(deleteAccount, 'Delete account and remove it') },
       ]
     );
 
@@ -82,7 +95,10 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
         <View style={styles.actions}>
           <PrimaryButton title="View and edit profile" variant="secondary" onPress={() => router.push('/profile')} />
           {manageAccount ? <>
-            <PrimaryButton title="Sign out" variant="secondary" loading={isBusy} onPress={() => void run(signOut)} />
+            <PrimaryButton title="Sign out" variant="secondary" loading={isBusy} onPress={() => void run(signOut, 'Sign out and remove it')} />
+            <AppText variant="caption" color="textSecondary">
+              Signing out clears your cart, wishlist and saved details from this phone.
+            </AppText>
             <PrimaryButton title="Delete my account" variant="danger" disabled={isBusy} onPress={confirmDelete} />
           </> : null}
         </View>

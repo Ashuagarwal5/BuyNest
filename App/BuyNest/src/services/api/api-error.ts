@@ -8,7 +8,11 @@ type ClientErrorCode =
   | 'CONFIGURATION_ERROR'
   /** The device could not save something it must keep before it is safe to continue. */
   | 'STORAGE_ERROR'
-  | 'SIGN_OUT_FAILED';
+  | 'SIGN_OUT_FAILED'
+  /** Signing out or deleting the account would remove an order that may not have reached the shop: ask first. */
+  | 'UNSENT_ORDER'
+  /** Signed out, but the phone could not remove everything the previous customer left on it. */
+  | 'DATA_CLEAR_FAILED';
 
 /** Codes the backend can return (see Backend/src/lib/errors.ts). */
 type ServerErrorCode =
@@ -129,6 +133,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   STORAGE_ERROR:
     'Your phone could not save these details. Free up some storage space and try again.',
   SIGN_OUT_FAILED: 'Sign-out could not be completed securely. Reconnect to the internet, sign in again and retry sign-out before sharing this phone.',
+  UNSENT_ORDER: 'An order on this phone has not reached the shop yet. Confirm that it may be removed from this phone first.',
+  DATA_CLEAR_FAILED: 'You are signed out, but some saved details could not be removed from this phone. Before sharing it, clear DoorKart\'s storage in your phone\'s settings.',
   VALIDATION_ERROR: 'Some details were not accepted. Please check them and try again.',
   INVALID_JSON: 'Something went wrong sending your request. Please try again.',
   PAYLOAD_TOO_LARGE: 'Something went wrong sending your request. Please try again.',

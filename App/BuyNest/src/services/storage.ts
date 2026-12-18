@@ -30,7 +30,7 @@ export const StorageKeys = {
   legacyLocalOrders: "doorkart:orders:v1",
 } as const;
 
-type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];
+export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];
 
 /** `value` is null when nothing is stored, or when what is stored is not valid JSON. */
 export type StorageReadResult = { ok: true; value: unknown } | { ok: false };
@@ -67,6 +67,17 @@ export async function writeJson(
     return true;
   } catch {
     console.warn(`[storage] Could not write "${key}"`);
+    return false;
+  }
+}
+
+/** Removes several keys in one call. False when the phone refused; nothing is thrown. */
+export async function removeItems(keys: readonly StorageKey[]): Promise<boolean> {
+  try {
+    await AsyncStorage.multiRemove([...keys]);
+    return true;
+  } catch {
+    console.warn(`[storage] Could not remove ${keys.length} keys`);
     return false;
   }
 }

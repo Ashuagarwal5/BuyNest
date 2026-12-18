@@ -160,7 +160,8 @@ export function OrdersProvider({ children }: PropsWithChildren) {
   /**
    * Remembers a confirmed order so it can be opened later. The unconfirmed-order record is
    * removed only after the order is safely in the index: if saving fails, the record stays,
-   * and replaying it later returns the same order and the same token to save again.
+   * and replaying it later returns the same order with a fresh token (the server keeps only
+   * a hash), which replaces the earlier entry for that order number below.
    */
   const trackConfirmedOrder = async (placed: PlacedOrder, accountId?: string) => {
     if (accountId) {

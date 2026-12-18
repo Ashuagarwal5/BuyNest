@@ -1,8 +1,9 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { View } from 'react-native';
 
 import { AddressesProvider } from '@/features/addresses/addresses-context';
-import { AuthProvider } from '@/features/auth/auth-context';
+import { AuthProvider, CustomerDataScope } from '@/features/auth/auth-context';
 import { CartProvider } from '@/features/cart/cart-context';
 import { NotificationsProvider } from '@/features/notifications/notifications-context';
 import { OrdersProvider } from '@/features/orders/order-context';
@@ -44,6 +45,8 @@ function AppNavigator() {
   return (
     <AuthProvider>
       <NotificationsProvider>
+      {/* Taken down and mounted fresh after a sign-out or account deletion (see CustomerDataScope). */}
+      <CustomerDataScope placeholder={<View style={{ flex: 1, backgroundColor: theme.background }} />}>
       <CartProvider>
         <OrdersProvider>
           <WishlistProvider>
@@ -90,6 +93,7 @@ function AppNavigator() {
           </WishlistProvider>
         </OrdersProvider>
       </CartProvider>
+      </CustomerDataScope>
       </NotificationsProvider>
     </AuthProvider>
   );

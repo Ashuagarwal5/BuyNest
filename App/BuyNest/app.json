@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "in.doorkart.app",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

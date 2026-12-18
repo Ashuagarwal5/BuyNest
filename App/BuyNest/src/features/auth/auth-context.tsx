@@ -1,6 +1,9 @@
-import { createContext, type PropsWithChildren, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext, Fragment, type PropsWithChildren, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 
 import { clearToken, readToken, saveToken } from '@/features/auth/auth-storage';
+import { clearCustomerData, hasUnsentOrder } from '@/features/auth/customer-data';
 import { signOutGoogle } from '@/features/auth/google-sign-in';
 import { unregisterThisDevice } from '@/features/notifications/push-registration';
 import { validatePurchaseSession } from '@/features/auth/purchase-session';
@@ -21,13 +24,25 @@ type AuthState =
   | { status: 'signedOut'; reason?: 'expired' }
   | { status: 'signedIn'; account: Account; token: string };
 
+/**
+ * Signing out and deleting the account remove an order that may not have reached the shop only when the
+ * customer agreed to it: without `discardUnsentOrder` they reject with UNSENT_ORDER and change nothing.
+ */
+export type SignOutOptions = { discardUnsentOrder?: boolean };
+
+/** The part of the app that holds one customer's data (see CustomerDataScope). */
+type DataScope = { generation: number; mounted: boolean };
+
 type AuthContextValue = {
   state: AuthState;
   /** Keeps a successful sign-in. Rejects if the phone could not store it. */
   completeSignIn: (result: SignInResult) => Promise<void>;
-  signOut: () => Promise<void>;
-  /** Deletes the account on the server, then signs out. Rejects with an ApiError if the server refuses. */
-  deleteAccount: () => Promise<void>;
+  /** Signs out and removes everything the customer left on the phone (see customer-data). */
+  signOut: (options?: SignOutOptions) => Promise<void>;
+  /** Deletes the account on the server, then signs out the same way. Rejects with an ApiError if the server refuses. */
+  deleteAccount: (options?: SignOutOptions) => Promise<void>;
+  dataScope: DataScope;
+  dataScopeUnmounted: () => void;
   updateProfile: (profile: { fullName: string; mobile: string }) => Promise<void>;
   linkGoogle: (idToken: string) => Promise<void>;
   expireSession: (token: string) => Promise<void>;
@@ -44,6 +59,28 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const currentState = useRef<AuthState>(state);
   const revision = useRef(0);
   const tokenWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const [dataScope, setDataScope] = useState<DataScope>({ generation: 0, mounted: true });
+  const scopeGone = useRef<(() => void) | null>(null);
+  const dataScopeUnmounted = useCallback(() => {
+    scopeGone.current?.();
+    scopeGone.current = null;
+  }, []);
+
+  /**
+   * Takes down everything that holds the customer's data, removes that data from storage while nothing can
+   * write it back, then mounts it again fresh (empty cart, no addresses, no previous screens).
+   */
+  const forgetCustomerData = useCallback(async () => {
+    await new Promise<void>((resolve) => {
+      scopeGone.current = resolve;
+      // Never wait for ever if no scope is mounted: that only shortens the wait, it never skips the removal.
+      setTimeout(resolve, 1000);
+      setDataScope((scope) => ({ ...scope, mounted: false }));
+    });
+    const cleared = await clearCustomerData();
+    setDataScope((scope) => ({ generation: scope.generation + 1, mounted: true }));
+    return cleared;
+  }, []);
   const commit = useCallback((next: AuthState) => {
     currentState.current = next;
     setState(next);
@@ -120,26 +157,35 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await writeToken(clearToken);
   }, [commit, writeToken]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options: SignOutOptions = {}) => {
+    // An order that may not have reached the shop is never thrown away without the customer saying so.
+    if (!options.discardUnsentOrder && (await hasUnsentOrder())) throw new ApiError('UNSENT_ORDER');
     const current = currentState.current;
     // Stop pushes for this account on this phone; best effort, never blocks signing out.
     if (current.status === 'signedIn') void unregisterThisDevice(current.token);
     const cleared = await endSession();
+    const dataCleared = await forgetCustomerData();
     if (current.status === 'signedIn') {
       const revoked = await signOutRequest(current.token).then(() => true, (error: unknown) =>
         toApiError(error).code === 'UNAUTHENTICATED');
       if (!cleared && !revoked) throw new ApiError('SIGN_OUT_FAILED');
     }
-  }, [endSession]);
+    if (!dataCleared) throw new ApiError('DATA_CLEAR_FAILED');
+  }, [endSession, forgetCustomerData]);
 
-  const deleteAccount = useCallback(async () => {
+  const deleteAccount = useCallback(async (options: SignOutOptions = {}) => {
     const current = currentState.current;
     if (current.status !== 'signedIn') {
       return;
     }
+    // Asked before anything is deleted, so a customer who says no keeps both the account and the order.
+    if (!options.discardUnsentOrder && (await hasUnsentOrder())) throw new ApiError('UNSENT_ORDER');
     await deleteAccountRequest(current.token);
-    if (currentState.current.status === 'signedIn' && currentState.current.token === current.token) await endSession();
-  }, [endSession]);
+    if (currentState.current.status === 'signedIn' && currentState.current.token === current.token) {
+      await endSession();
+      if (!(await forgetCustomerData())) throw new ApiError('DATA_CLEAR_FAILED');
+    }
+  }, [endSession, forgetCustomerData]);
 
   const changeProfile = useCallback(async (request: (token: string) => Promise<Account>) => {
     const current = currentState.current;
@@ -174,11 +220,31 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [commit]);
 
   const value = useMemo(
-    () => ({ state, completeSignIn, signOut, deleteAccount, updateProfile, linkGoogle, expireSession, continueAsGuest, retrySession, validateSession }),
-    [state, completeSignIn, signOut, deleteAccount, updateProfile, linkGoogle, expireSession, continueAsGuest, retrySession, validateSession]
+    () => ({ state, completeSignIn, signOut, deleteAccount, dataScope, dataScopeUnmounted, updateProfile, linkGoogle, expireSession, continueAsGuest, retrySession, validateSession }),
+    [state, completeSignIn, signOut, deleteAccount, dataScope, dataScopeUnmounted, updateProfile, linkGoogle, expireSession, continueAsGuest, retrySession, validateSession]
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;
+}
+
+/**
+ * Wraps everything that holds one customer's data: the cart, wishlist, addresses and orders, and the screens
+ * that show them. After a sign-out or account deletion it is taken down while that data is removed, then
+ * mounted fresh, so nothing of the previous customer stays in memory, on screen or in the back stack. (An
+ * expired session does not do this: that is the same person, who signs in again.)
+ */
+export function CustomerDataScope({ children, placeholder = null }: PropsWithChildren<{ placeholder?: ReactNode }>) {
+  const { dataScope, dataScopeUnmounted } = useAuth();
+  if (!dataScope.mounted) return <ScopeTakenDown onDone={dataScopeUnmounted}>{placeholder}</ScopeTakenDown>;
+  return <Fragment key={dataScope.generation}>{children}</Fragment>;
+}
+
+/** Its effect runs after React has removed the previous customer's screens and providers. */
+function ScopeTakenDown({ onDone, children }: PropsWithChildren<{ onDone: () => void }>) {
+  useEffect(() => {
+    onDone();
+  }, [onDone]);
+  return children;
 }
 
 export function useAuth(): AuthContextValue {
