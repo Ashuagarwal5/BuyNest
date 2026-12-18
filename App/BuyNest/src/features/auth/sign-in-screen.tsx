@@ -250,7 +250,9 @@ function EmailCodeFlow({ config, blocked, onBusyChange, onSignedIn, googleSectio
       const apiError = toApiError(caught);
       setError(apiError.message);
       // Asking again too soon: show the code box anyway, because a code is already on its way.
-      if (apiError.code === 'TOO_MANY_REQUESTS' && step === 'email') {
+      // Not after too many wrong codes in a day, though: then no code was sent, so stay on this step.
+      const dailyLimit = (apiError.details as { reason?: unknown } | undefined)?.reason === 'DAILY_CODE_LIMIT';
+      if (apiError.code === 'TOO_MANY_REQUESTS' && step === 'email' && !dailyLimit) {
         timers.start(config.otp.expiresInSeconds, config.otp.resendInSeconds);
         setStep('code');
       }
