@@ -72,6 +72,7 @@ function AppNavigator() {
                     }}
                   />
                   <Stack.Screen name="orders/[id]" options={{ title: 'Order Details' }} />
+                  <Stack.Screen name="return-request/[id]" options={{ title: 'Return items' }} />
                   <Stack.Screen name="sign-in" options={{ title: 'Sign in' }} />
                   <Stack.Screen name="register" options={{ title: 'Create account' }} />
                   <Stack.Screen name="profile" options={{ title: 'My profile' }} />

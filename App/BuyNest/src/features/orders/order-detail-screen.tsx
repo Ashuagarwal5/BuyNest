@@ -16,6 +16,7 @@ import { OrderItemRow } from '@/features/orders/components/order-item-row';
 import { OrderTimeline } from '@/features/orders/components/order-timeline';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/features/orders/components/status-badges';
 import { useOrders } from '@/features/orders/order-context';
+import { OrderReturnsSection, useOrderReturns } from '@/features/returns/order-returns-section';
 import { mayBeCancellable, PAYMENT_METHOD_DISPLAY } from '@/features/orders/order-status';
 import { type TrackedOrderView, useTrackedOrder } from '@/features/orders/use-tracked-order';
 import { useTheme } from '@/hooks/use-theme';
@@ -59,6 +60,12 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  // Only a delivered order of the signed-in customer can have returns from the app.
+  const returns = useOrderReturns(order.orderNumber, order.orderStatus === 'DELIVERED');
+  const refresh = () => {
+    view.refresh();
+    returns.reload();
+  };
 
   const handleCancel = async () => {
     setIsCancelling(true);
@@ -78,8 +85,8 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
-            refreshing={view.isRefreshing}
-            onRefresh={view.refresh}
+            refreshing={view.isRefreshing || returns.isRefreshing}
+            onRefresh={refresh}
             tintColor={theme.primary}
             colors={[theme.primary]}
           />
@@ -122,6 +129,8 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
           <AppText>{PAYMENT_METHOD_DISPLAY[order.paymentMethod].label}</AppText>
           <PaymentStatusBadge status={order.paymentStatus} />
         </SectionCard>
+
+        <OrderReturnsSection orderNumber={order.orderNumber} returns={returns} />
 
         <SectionCard title="Delivery Address">
           <OrderAddress recipientName={order.customerName} address={order.deliveryAddress} />

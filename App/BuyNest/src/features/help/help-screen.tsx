@@ -51,6 +51,11 @@ const FAQ: { question: string; answer: string }[] = [
       'Open the Orders tab and tap your order. It shows each step: placed, confirmed, packed, out for delivery and delivered.',
   },
   {
+    question: 'How do I return something?',
+    answer:
+      'Open the delivered order in the Orders tab and tap Return items. Choose the items and the reason, and you see the refund before you send the request. The shop reviews it, picks the items up from your delivery address and refunds you in cash. Returns are open for a few days after delivery; the order shows until when.',
+  },
+  {
     question: 'Something is wrong with my order.',
     answer: 'Call or message the shop with your order number and we will sort it out.',
   },

@@ -16,6 +16,14 @@ type ClientErrorCode =
 
 /** Codes the backend can return (see Backend/src/lib/errors.ts). */
 type ServerErrorCode =
+  | 'RETURN_NOT_ELIGIBLE'
+  | 'RETURN_ALREADY_OPEN'
+  | 'RETURN_CANNOT_BE_WITHDRAWN'
+  | 'RETURN_NOT_ALLOWED'
+  | 'RETURN_NOT_FOUND'
+  | 'RETURN_CONFLICT'
+  | 'ITEM_NOT_RETURNABLE'
+  | 'NOTHING_TO_REFUND'
   | 'REVIEW_NOT_FOUND'
   | 'REVIEW_EXISTS'
   | 'REVIEW_NOT_ELIGIBLE'
@@ -60,6 +68,8 @@ type ServerErrorCode =
 export type ApiErrorCode = ClientErrorCode | ServerErrorCode | 'UNKNOWN_ERROR';
 
 const KNOWN_SERVER_CODES: ServerErrorCode[] = [
+  'RETURN_NOT_ELIGIBLE', 'RETURN_ALREADY_OPEN', 'RETURN_CANNOT_BE_WITHDRAWN', 'RETURN_NOT_ALLOWED', 'RETURN_NOT_FOUND',
+  'RETURN_CONFLICT', 'ITEM_NOT_RETURNABLE', 'NOTHING_TO_REFUND',
   'REVIEW_NOT_FOUND', 'REVIEW_EXISTS', 'REVIEW_NOT_ELIGIBLE', 'REVIEWS_DISABLED', 'REVIEW_POLICY',
   'VALIDATION_ERROR',
   'INVALID_JSON',
@@ -117,9 +127,23 @@ const SHOW_SERVER_MESSAGE: ApiErrorCode[] = [
   // Written for customers by the server: "wait 40 seconds", "that code is not correct".
   'INVALID_OTP',
   'TOO_MANY_REQUESTS',
+  // Return requests: why this order or item cannot be returned, written for customers by the server.
+  'RETURN_NOT_ELIGIBLE',
+  'RETURN_ALREADY_OPEN',
+  'RETURN_CANNOT_BE_WITHDRAWN',
+  'ITEM_NOT_RETURNABLE',
+  'NOTHING_TO_REFUND',
 ];
 
 const MESSAGES: Record<ApiErrorCode, string> = {
+  RETURN_NOT_ELIGIBLE: 'This order cannot be returned from the app. Please call the shop.',
+  RETURN_ALREADY_OPEN: 'A return for this order is already in progress.',
+  RETURN_CANNOT_BE_WITHDRAWN: 'This return can no longer be withdrawn. Please call the shop.',
+  RETURN_NOT_ALLOWED: 'Some of these items can no longer be returned. Open the order again.',
+  RETURN_NOT_FOUND: 'This return could not be found. Open the order again.',
+  RETURN_CONFLICT: 'This return changed in the meantime. Open the order again.',
+  ITEM_NOT_RETURNABLE: 'An item you chose cannot be returned from the app. Please call the shop.',
+  NOTHING_TO_REFUND: 'There is nothing left to refund for these items. Please call the shop.',
   REVIEW_NOT_FOUND: 'This review is no longer available. Refresh your reviews.',
   REVIEW_EXISTS: 'You have already submitted a review for this product.',
   REVIEW_NOT_ELIGIBLE: 'An eligible delivered purchase on this account is required. Check the review policy and your orders.',
