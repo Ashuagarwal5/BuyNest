@@ -9,10 +9,12 @@ type OrderItemRowProps = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** A short note under the line, such as its return terms. */
+  note?: string;
 };
 
 /** One purchased line: used for the checkout summary and for placed orders. */
-export function OrderItemRow({ name, quantity, unitPrice, lineTotal }: OrderItemRowProps) {
+export function OrderItemRow({ name, quantity, unitPrice, lineTotal, note }: OrderItemRowProps) {
   return (
     <View style={styles.row}>
       <View style={styles.details}>
@@ -22,6 +24,11 @@ export function OrderItemRow({ name, quantity, unitPrice, lineTotal }: OrderItem
         <AppText variant="caption" color="textSecondary">
           {quantity} × {formatCurrency(unitPrice)}
         </AppText>
+        {note ? (
+          <AppText variant="caption" color="textSecondary">
+            {note}
+          </AppText>
+        ) : null}
       </View>
       <AppText variant="bodyStrong">{formatCurrency(lineTotal)}</AppText>
     </View>

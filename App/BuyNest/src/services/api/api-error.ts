@@ -42,6 +42,8 @@ type ServerErrorCode =
   | 'DELIVERY_PINCODE_UNSUPPORTED'
   | 'OUT_OF_STOCK'
   | 'MINIMUM_ORDER_NOT_MET'
+  | 'BELOW_MINIMUM_QUANTITY'
+  | 'APP_UPDATE_REQUIRED'
   | 'PRICE_CHANGED'
   | 'TOO_MANY_OPEN_ORDERS'
   | 'CUSTOMER_BLOCKED'
@@ -84,6 +86,8 @@ const KNOWN_SERVER_CODES: ServerErrorCode[] = [
   'DELIVERY_PINCODE_UNSUPPORTED',
   'OUT_OF_STOCK',
   'MINIMUM_ORDER_NOT_MET',
+  'BELOW_MINIMUM_QUANTITY',
+  'APP_UPDATE_REQUIRED',
   'PRICE_CHANGED',
   'TOO_MANY_OPEN_ORDERS',
   'CUSTOMER_BLOCKED',
@@ -121,6 +125,8 @@ export function toApiErrorCode(value: unknown): ApiErrorCode {
  */
 const SHOW_SERVER_MESSAGE: ApiErrorCode[] = [
   'OUT_OF_STOCK',
+  // "Gel pen has a minimum order of 3. You have 2."
+  'BELOW_MINIMUM_QUANTITY',
   'PRODUCT_UNAVAILABLE',
   'DELIVERY_AREA_UNAVAILABLE',
   'TOO_MANY_OPEN_ORDERS',
@@ -173,6 +179,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     'Delivery is unavailable for this pincode in the selected area. Check your address or choose another delivery area.',
   OUT_OF_STOCK: 'A product in your cart is out of stock.',
   MINIMUM_ORDER_NOT_MET: 'Your order is below the minimum for this delivery area.',
+  BELOW_MINIMUM_QUANTITY: 'An item in your cart is below its minimum order quantity.',
+  APP_UPDATE_REQUIRED: 'This version of DoorKart is out of date. Please update the app to continue.',
   PRICE_CHANGED: 'Prices or delivery charges changed. Check the new total and place the order again.',
   TOO_MANY_OPEN_ORDERS: 'You have too many orders waiting for confirmation.',
   CUSTOMER_BLOCKED: 'We are not able to take this order. Please contact the shop.',

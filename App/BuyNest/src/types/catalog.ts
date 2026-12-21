@@ -9,6 +9,17 @@ export type Category = {
   parentId: string | null;
 };
 
+export type DeliveryChargeMode = 'DEFAULT' | 'FREE' | 'CUSTOM';
+
+export type ProductPolicy = {
+  deliveryMode: DeliveryChargeMode;
+  /** CUSTOM only: the item's own delivery charge, in paise. */
+  deliveryCharge?: number;
+  returnable: boolean;
+  /** Days after delivery a return can be asked for; undefined when not returnable. */
+  returnDays?: number;
+};
+
 /**
  * A product as last received from the server. Money is integer paise (₹199 = 19900).
  * Prices and stock here are for display; the server recalculates both when an order is placed.
@@ -52,6 +63,11 @@ export type Product = {
    * inside them; combos in combo units). Missing from older servers and saved carts, which means 1.
    */
   minOrderQuantity?: number;
+  /**
+   * What the shop promises for this product today: its part in the delivery charge, and returns. Each order keeps its
+   * own copy at purchase. Missing from older servers and saved carts: the area's charge and no return days shown.
+   */
+  policy?: ProductPolicy;
   isFeatured: boolean;
   isNew: boolean;
 };

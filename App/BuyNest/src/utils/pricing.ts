@@ -5,11 +5,16 @@
  * and its numbers are the authoritative ones.
  */
 
-import type { DeliveryArea } from '@/types/delivery';
+// Relative, not '@/': the backend's tests import this file to check it matches the server's rule.
+import type { DeliveryArea } from '../types/delivery';
 
 type PricedLine = {
   unitPrice: number;
   quantity: number;
+  /** The product's part in the delivery charge; missing (older carts) means the area's charge. */
+  deliveryMode?: 'DEFAULT' | 'FREE' | 'CUSTOM';
+  /** CUSTOM only. */
+  deliveryCharge?: number;
 };
 
 type DeliveryRule = Pick<DeliveryArea, 'deliveryCharge' | 'freeDeliveryThreshold' | 'minimumOrder'>;
@@ -29,10 +34,22 @@ export function calculateSubtotal(lines: PricedLine[]): number {
   return lines.reduce((sum, line) => sum + calculateLineTotal(line.unitPrice, line.quantity), 0);
 }
 
-export function calculateDeliveryCharge(subtotal: number, area: DeliveryRule): number {
-  const isFree =
-    area.freeDeliveryThreshold !== undefined && subtotal >= area.freeDeliveryThreshold;
-  return isFree ? 0 : area.deliveryCharge;
+/** True when some item uses the area's charge (older lines without a mode count as such). */
+function usesAreaCharge(lines: PricedLine[]): boolean {
+  return lines.length === 0 || lines.some((line) => (line.deliveryMode ?? 'DEFAULT') === 'DEFAULT');
+}
+
+/**
+ * The same rule as the server (Backend src/lib/pricing.ts): one charge per order, the highest that applies. Items
+ * marked free add none; the area charge applies when an item uses it and the subtotal is below the free-delivery
+ * threshold; a custom charge stays even above the threshold. Only an estimate: the server's quote is the real one.
+ */
+export function calculateDeliveryCharge(subtotal: number, area: DeliveryRule, lines: PricedLine[] = []): number {
+  if (lines.length > 0 && lines.every((line) => line.deliveryMode === 'FREE')) return 0;
+  const reachesThreshold = area.freeDeliveryThreshold !== undefined && subtotal >= area.freeDeliveryThreshold;
+  const areaCharge = usesAreaCharge(lines) && !reachesThreshold ? area.deliveryCharge : 0;
+  const customCharge = lines.reduce((highest, line) => (line.deliveryMode === 'CUSTOM' ? Math.max(highest, line.deliveryCharge ?? 0) : highest), 0);
+  return Math.max(areaCharge, customCharge);
 }
 
 export function calculateGrandTotal(amounts: Omit<OrderTotals, 'grandTotal'>): number {
@@ -41,7 +58,7 @@ export function calculateGrandTotal(amounts: Omit<OrderTotals, 'grandTotal'>): n
 
 export function calculateOrderTotals(lines: PricedLine[], area: DeliveryRule): OrderTotals {
   const subtotal = calculateSubtotal(lines);
-  const deliveryCharge = calculateDeliveryCharge(subtotal, area);
+  const deliveryCharge = calculateDeliveryCharge(subtotal, area, lines);
   // Coupons do not exist yet; the field is here so orders have a stable shape when they do.
   const discount = 0;
 
@@ -54,8 +71,9 @@ export function calculateOrderTotals(lines: PricedLine[], area: DeliveryRule): O
 }
 
 /** How much more to spend for free delivery in this area; 0 if already free or not offered. */
-export function getAmountToFreeDelivery(subtotal: number, area: DeliveryRule): number {
-  if (area.freeDeliveryThreshold === undefined) {
+export function getAmountToFreeDelivery(subtotal: number, area: DeliveryRule, lines: PricedLine[] = []): number {
+  // Only the area's charge is ever waived, so this matters only while an item uses it.
+  if (area.freeDeliveryThreshold === undefined || !usesAreaCharge(lines)) {
     return 0;
   }
   return Math.max(area.freeDeliveryThreshold - subtotal, 0);

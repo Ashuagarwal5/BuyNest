@@ -19,6 +19,7 @@ import { WishlistButton } from '@/features/wishlist/components/wishlist-button';
 import { PriceDisplay } from '@/features/catalog/components/price-display';
 import { ProductGallery } from '@/features/catalog/components/product-gallery';
 import { PackOption } from '@/features/catalog/components/pack-option';
+import { ProductPolicyRows } from '@/features/catalog/components/product-policy';
 import { describeRestockWait, getStockStatus } from '@/features/catalog/stock-status';
 import { useApiData } from '@/hooks/use-api-data';
 import { useTheme } from '@/hooks/use-theme';
@@ -132,6 +133,7 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
           <AppText variant="captionStrong" color={stockStatus.color}>
             {stockStatus.label}
           </AppText>
+          <ProductPolicyRows policy={product.policy} />
         </View>
 
         {Boolean(product.variants?.length) && <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>

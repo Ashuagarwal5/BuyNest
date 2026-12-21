@@ -2,6 +2,7 @@ import { apiRequest } from '@/services/api/client';
 import { ORDER_REQUEST_TIMEOUT_MS } from '@/services/api/config';
 import {
   asArray,
+  asBoolean,
   asInteger,
   asNullableString,
   asObject,
@@ -81,6 +82,8 @@ function parseOrder(value: unknown): Order {
         quantity: asInteger(item.quantity),
         unitPrice: asInteger(item.unitPricePaise),
         lineTotal: asInteger(item.lineTotalPaise),
+        isReturnable: item.isReturnable === undefined ? undefined : asBoolean(item.isReturnable),
+        returnWindowDays: item.returnWindowDays === undefined || item.returnWindowDays === null ? undefined : asInteger(item.returnWindowDays),
       };
     }),
     subtotal: asInteger(dto.subtotalPaise),

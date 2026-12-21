@@ -34,6 +34,9 @@ export type OrderItem = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** The return terms this line was bought with; missing on lines (and servers) from before they were kept. */
+  isReturnable?: boolean;
+  returnWindowDays?: number;
 };
 
 export type OrderStatusEvent = {

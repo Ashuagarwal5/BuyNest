@@ -8,7 +8,7 @@ import {
   asObject,
   asString,
 } from '@/services/api/parse';
-import type { Category, Product } from '@/types/catalog';
+import type { Category, DeliveryChargeMode, Product, ProductPolicy } from '@/types/catalog';
 import type { DeliveryArea } from '@/types/delivery';
 
 /** The API's page-size ceiling; the app's lists are small enough to load in one page. */
@@ -41,6 +41,22 @@ const optionalTime = (value: unknown): number | undefined => {
   return Number.isNaN(time) ? undefined : time;
 };
 
+/** The product's delivery and return terms; undefined from a server that predates them. */
+function parsePolicy(value: unknown): ProductPolicy | undefined {
+  if (value === undefined || value === null) return undefined;
+  const policy = asObject(value);
+  const delivery = asObject(policy.delivery);
+  const mode: DeliveryChargeMode = delivery.mode === 'FREE' ? 'FREE' : delivery.mode === 'CUSTOM' ? 'CUSTOM' : 'DEFAULT';
+  const charge = delivery.chargePaise === null || delivery.chargePaise === undefined ? undefined : asInteger(delivery.chargePaise);
+  const returnDays = policy.returnDays === null || policy.returnDays === undefined ? undefined : asInteger(policy.returnDays);
+  return {
+    deliveryMode: mode === 'CUSTOM' && charge === undefined ? 'DEFAULT' : mode,
+    deliveryCharge: mode === 'CUSTOM' ? charge : undefined,
+    returnable: asBoolean(policy.returnable),
+    returnDays: asBoolean(policy.returnable) ? returnDays : undefined,
+  };
+}
+
 /** Converts the API's product shape into the app's, so screens do not depend on API field names. */
 function parseProduct(value: unknown): Product {
   const dto = asObject(value);
@@ -71,6 +87,7 @@ function parseProduct(value: unknown): Product {
     readyQuantity: optionalCount(dto.readyQuantity),
     // A server from before minimum quantities sends none: no minimum.
     minOrderQuantity: Math.max(optionalCount(dto.minOrderQuantity) ?? 1, 1),
+    policy: parsePolicy(dto.policy),
     isFeatured: asBoolean(dto.isFeatured),
     isNew: asBoolean(dto.isNew),
   };

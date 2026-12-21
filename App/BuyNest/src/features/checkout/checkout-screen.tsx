@@ -44,6 +44,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { type ApiError, toApiError } from '@/services/api/api-error';
 import type { Account } from '@/services/api/auth-api';
 import { fetchDeliveryAreas } from '@/services/api/catalog-api';
+import { fetchCheckoutQuote } from '@/services/api/checkout-api';
 import type { DeliveryArea } from '@/types/delivery';
 import type { PaymentMethod } from '@/types/order';
 import { formatCurrency } from '@/utils/money';
@@ -176,6 +177,19 @@ function CheckoutForm({ account }: { account: Account | null }) {
     }
   }, [isHydrated]);
 
+  // The server's own price for this cart and area: what the order will really cost. Asked again whenever the cart,
+  // the area or a complete pincode changes; the app's own figure below is only shown while this loads or if it fails.
+  const quoteAreaId = areaList.data?.some((area) => area.id === details.deliveryAreaId) ? details.deliveryAreaId : null;
+  const quoteItems = lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? { variantId: line.product.variantId } : {}), quantity: line.quantity }));
+  const quotePincode = /^[1-9]\d{5}$/.test(details.pincode.trim()) ? details.pincode.trim() : undefined;
+  const quoteKey = quoteAreaId && quoteItems.length > 0 ? JSON.stringify([quoteAreaId, quotePincode ?? null, quoteItems]) : 'none';
+  const quote = useApiData(`checkout-quote:${quoteKey}`, (signal) =>
+    quoteAreaId && quoteItems.length > 0
+      ? fetchCheckoutQuote({ deliveryAreaId: quoteAreaId, ...(quotePincode ? { pincode: quotePincode } : {}), items: quoteItems }, signal)
+      : Promise.resolve(null)
+  );
+  const serverQuote = quote.status === 'success' ? quote.data : null;
+
   // Nothing is shown (or sent) until the device has been checked for an unconfirmed order.
   if (!isHydrated || !pendingReady || !addressesReady || areaList.status === 'loading') {
     return (
@@ -219,8 +233,12 @@ function CheckoutForm({ account }: { account: Account | null }) {
   const pricedLines = lines.map((line) => ({
     unitPrice: line.product.sellingPrice,
     quantity: line.quantity,
+    deliveryMode: line.product.policy?.deliveryMode,
+    deliveryCharge: line.product.policy?.deliveryCharge,
   }));
-  const estimate = selectedArea ? calculateOrderTotals(pricedLines, selectedArea) : null;
+  // The server's figure when it has answered; the app's own estimate only until then (or when offline).
+  const estimate = selectedArea ? (serverQuote?.totals ?? calculateOrderTotals(pricedLines, selectedArea)) : null;
+  const isServerTotal = serverQuote !== null;
 
   const errors = validateCheckoutDetails(
     { ...details, deliveryAreaId: selectedArea?.id ?? null },
@@ -352,8 +370,14 @@ function CheckoutForm({ account }: { account: Account | null }) {
           refreshProducts();
         }
         if (code === 'PRICE_CHANGED') {
+          // The server says what the total is now: show it, and price the cart again, so the next tap sends it.
+          const changed = result.error.details as { grandTotalPaise?: unknown } | undefined;
+          if (typeof changed?.grandTotalPaise === 'number') {
+            setSubmitError(`The total is now ${formatCurrency(changed.grandTotalPaise)}. Check the price details, then place the order again.`);
+          }
           refreshProducts();
           areaList.reload();
+          quote.reload();
         }
         if (code === 'DELIVERY_AREA_UNAVAILABLE' || code === 'DELIVERY_AREA_NOT_FOUND') {
           areaList.reload();
@@ -362,8 +386,8 @@ function CheckoutForm({ account }: { account: Account | null }) {
       }
     }
   };
-  const minimumShortfall = selectedArea ? getAmountToMinimumOrder(subtotal, selectedArea) : 0;
-  const freeDeliveryShortfall = selectedArea ? getAmountToFreeDelivery(subtotal, selectedArea) : 0;
+  const minimumShortfall = serverQuote?.minimumOrderShortfall ?? (selectedArea ? getAmountToMinimumOrder(subtotal, selectedArea) : 0);
+  const freeDeliveryShortfall = serverQuote ? (serverQuote.amountToFreeDelivery ?? 0) : selectedArea ? getAmountToFreeDelivery(subtotal, selectedArea, pricedLines) : 0;
 
   return (
     <Screen edges={SCREEN_EDGES}>
@@ -475,9 +499,17 @@ function CheckoutForm({ account }: { account: Account | null }) {
                     Add {formatCurrency(freeDeliveryShortfall)} more for free delivery.
                   </AppText>
                 ) : null}
+                {serverQuote && serverQuote.customItems.length > 0 && serverQuote.totals.deliveryCharge > 0 ? (
+                  <AppText variant="caption" color="textSecondary">
+                    {`Delivery includes ${serverQuote.customItems.map((item) => `${item.productName} (${formatCurrency(item.charge)})`).join(', ')}: ${serverQuote.customItems.length === 1 ? 'its own charge applies' : 'their own charge applies'} even with free delivery.`}
+                  </AppText>
+                ) : null}
                 <AppText variant="caption" color="textSecondary">
-                  Estimate based on current prices. The final amount is confirmed when you place
-                  the order.
+                  {isServerTotal
+                    ? 'Prices checked with the shop just now. One delivery charge per order.'
+                    : quote.status === 'error'
+                      ? 'Estimate: the shop could not be reached to check prices. The final amount is confirmed when you place the order.'
+                      : 'Checking prices with the shop…'}
                 </AppText>
               </>
             ) : (

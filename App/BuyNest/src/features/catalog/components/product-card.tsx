@@ -104,6 +104,11 @@ export function ProductCard({ product, style }: ProductCardProps) {
             <AppText numberOfLines={2} style={styles.name}>
               {product.name}
             </AppText>
+            {product.policy?.deliveryMode === 'FREE' && !isOutOfStock ? (
+              <AppText variant="captionStrong" color="success" numberOfLines={1}>
+                Free delivery
+              </AppText>
+            ) : null}
             {minimumNote && !isOutOfStock ? (
               <AppText variant="caption" color="textSecondary" numberOfLines={1}>
                 {minimumNote}

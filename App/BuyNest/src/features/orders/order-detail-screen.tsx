@@ -117,6 +117,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
               quantity={item.quantity}
               unitPrice={item.unitPrice}
               lineTotal={item.lineTotal}
+              note={item.isReturnable === false ? 'Non-returnable' : item.returnWindowDays !== undefined ? `${item.returnWindowDays}-day return` : undefined}
             />
           ))}
         </SectionCard>

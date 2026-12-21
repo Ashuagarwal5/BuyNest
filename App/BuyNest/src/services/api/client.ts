@@ -7,6 +7,7 @@ import {
 } from "@/services/api/config";
 import { asObject } from "@/services/api/parse";
 import { withRequestTimeout } from "@/services/api/request-lifecycle";
+import { APP_VERSION, reportUpdateRequired } from "@/services/app-update";
 
 type RequestOptions<T> = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -52,6 +53,8 @@ export async function apiRequest<T>(
           method: options.method ?? "GET",
           headers: {
             Accept: "application/json",
+            // Lets the shop ask outdated apps to update (426 APP_UPDATE_REQUIRED).
+            ...(APP_VERSION ? { "X-DoorKart-App-Version": APP_VERSION } : {}),
             ...(options.body === undefined
               ? {}
               : { "Content-Type": "application/json" }),
@@ -73,7 +76,12 @@ export async function apiRequest<T>(
   );
 
   if (!response.ok) {
-    throw toErrorFromResponse(response.status, payload);
+    const error = toErrorFromResponse(response.status, payload);
+    if (error.code === "APP_UPDATE_REQUIRED") {
+      const details = error.details as { minimumVersion?: unknown } | undefined;
+      reportUpdateRequired(typeof details?.minimumVersion === "string" ? details.minimumVersion : null);
+    }
+    throw error;
   }
 
   const envelope = asObject(payload);

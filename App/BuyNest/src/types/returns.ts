@@ -30,6 +30,8 @@ export type ReturnableItem = {
   /** The product's setting when it was bought. */
   isReturnable: boolean;
   returnableQuantity: number;
+  /** The last shop day (YYYY-MM-DD) this item can be returned; each item keeps the days it was bought with. */
+  lastDay?: string;
 };
 
 export type ReturnEligibility = {

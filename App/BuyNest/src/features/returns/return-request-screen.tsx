@@ -273,13 +273,16 @@ function ReturnRequestForm(props: { accountId: string; token: string; orderNumbe
 
 function ItemRow({ item, quantity, disabled, onChange }: { item: ReturnableItem; quantity: number; disabled: boolean; onChange: (delta: number) => void }) {
   const name = `${item.productName}${item.packLabel ? ` - ${item.packLabel}` : ''}`;
+  const returnBy = item.lastDay ? ` · return by ${formatShopDay(item.lastDay)}` : '';
   const note = !item.isReturnable
-    ? 'This item cannot be returned from the app.'
+    ? 'This item cannot be returned from the app. If it arrived damaged or wrong, please call the shop.'
     : item.returnableQuantity === 0
-      ? 'Already returned.'
+      ? item.alreadyReturnedQuantity >= item.purchasedQuantity || !item.lastDay
+        ? 'Already returned.'
+        : `The time to return this ended on ${formatShopDay(item.lastDay)}. If something is wrong, please call the shop.`
       : item.alreadyReturnedQuantity > 0
-        ? `${item.alreadyReturnedQuantity} already returned, ${item.returnableQuantity} left.`
-        : `${formatCurrency(item.unitPrice)} each · you bought ${item.purchasedQuantity}`;
+        ? `${item.alreadyReturnedQuantity} already returned, ${item.returnableQuantity} left${returnBy}.`
+        : `${formatCurrency(item.unitPrice)} each · you bought ${item.purchasedQuantity}${returnBy}`;
   return (
     <View style={styles.item}>
       <View style={styles.grow}>

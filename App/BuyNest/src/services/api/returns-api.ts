@@ -55,6 +55,8 @@ function parseItem(value: unknown): ReturnableItem {
     alreadyReturnedQuantity: asInteger(item.alreadyReturnedQuantity),
     isReturnable: asBoolean(item.isReturnable),
     returnableQuantity: asInteger(item.returnableQuantity),
+    // Older servers send one window for the whole order only.
+    lastDay: asNullableString(item.lastDay) ?? undefined,
   };
 }
 

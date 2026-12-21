@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { AddressesProvider } from '@/features/addresses/addresses-context';
 import { AuthProvider, CustomerDataScope } from '@/features/auth/auth-context';
+import { UpdateRequiredOverlay } from '@/features/app-update/update-required-overlay';
 import { CartProvider } from '@/features/cart/cart-context';
 import { NotificationsProvider } from '@/features/notifications/notifications-context';
 import { OrdersProvider } from '@/features/orders/order-context';
@@ -88,6 +89,7 @@ function AppNavigator() {
                   <Stack.Screen name="address/[id]" options={{ title: 'Address' }} />
                   <Stack.Screen name="appearance" options={{ title: 'Appearance' }} />
                 </Stack>
+                <UpdateRequiredOverlay />
                 <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
               </ThemeProvider>
             </AddressesProvider>
