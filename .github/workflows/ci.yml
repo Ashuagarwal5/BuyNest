@@ -24,6 +24,10 @@ jobs:
         working-directory: Backend
       - run: npm run lint
         working-directory: Backend
+      # A failing test must fail this job: checks that the test setup keeps Vitest's exit code
+      # (embedded-postgres's exit hook used to turn failures into exit code 0; see Backend/tests/global-setup.ts).
+      - run: npm run test:exit-code
+        working-directory: Backend
       - run: npm test
         working-directory: Backend
 
