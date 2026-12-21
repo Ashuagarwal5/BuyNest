@@ -33,7 +33,8 @@ import {
 } from '@/features/checkout/checkout-details';
 import { loadSavedCheckoutDetails, saveCheckoutDetails } from '@/features/checkout/checkout-storage';
 import { AddressForm } from '@/features/checkout/components/address-form';
-import { DeliveryAreaSelector } from '@/features/checkout/components/delivery-area-selector';
+import { ServiceabilityNotice } from '@/features/checkout/components/serviceability-notice';
+import { useDeliveryCheck } from '@/features/checkout/use-delivery-check';
 import { PaymentMethodSection } from '@/features/checkout/components/payment-method-section';
 import { SavedAddressPicker } from '@/features/checkout/components/saved-address-picker';
 import { OrderItemRow } from '@/features/orders/components/order-item-row';
@@ -45,7 +46,6 @@ import { type ApiError, toApiError } from '@/services/api/api-error';
 import type { Account } from '@/services/api/auth-api';
 import { fetchDeliveryAreas } from '@/services/api/catalog-api';
 import { fetchCheckoutQuote } from '@/services/api/checkout-api';
-import type { DeliveryArea } from '@/types/delivery';
 import type { PaymentMethod } from '@/types/order';
 import { formatCurrency } from '@/utils/money';
 import {
@@ -177,16 +177,18 @@ function CheckoutForm({ account }: { account: Account | null }) {
     }
   }, [isHydrated]);
 
-  // The server's own price for this cart and area: what the order will really cost. Asked again whenever the cart,
-  // the area or a complete pincode changes; the app's own figure below is only shown while this loads or if it fails.
-  const quoteAreaId = areaList.data?.some((area) => area.id === details.deliveryAreaId) ? details.deliveryAreaId : null;
+  // Whether DoorKart delivers to the pincode typed so far, and the area the server finds for it. Customers no longer
+  // pick an area; the server decides again when the order is placed.
+  const deliveryCheck = useDeliveryCheck(details.pincode);
+  const checkedArea = deliveryCheck.status === 'success' && deliveryCheck.data?.serviceable ? deliveryCheck.data.area : null;
+
+  // The server's own price for this cart and address: what the order will really cost. Asked again whenever the cart
+  // or a complete pincode changes; the app's own figure below is only shown while this loads or if it fails.
   const quoteItems = lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? { variantId: line.product.variantId } : {}), quantity: line.quantity }));
-  const quotePincode = /^[1-9]\d{5}$/.test(details.pincode.trim()) ? details.pincode.trim() : undefined;
-  const quoteKey = quoteAreaId && quoteItems.length > 0 ? JSON.stringify([quoteAreaId, quotePincode ?? null, quoteItems]) : 'none';
+  const quotePincode = checkedArea && /^[1-9]\d{5}$/.test(details.pincode.trim()) ? details.pincode.trim() : undefined;
+  const quoteKey = quotePincode && quoteItems.length > 0 ? JSON.stringify([quotePincode, quoteItems]) : 'none';
   const quote = useApiData(`checkout-quote:${quoteKey}`, (signal) =>
-    quoteAreaId && quoteItems.length > 0
-      ? fetchCheckoutQuote({ deliveryAreaId: quoteAreaId, ...(quotePincode ? { pincode: quotePincode } : {}), items: quoteItems }, signal)
-      : Promise.resolve(null)
+    quotePincode && quoteItems.length > 0 ? fetchCheckoutQuote({ pincode: quotePincode, items: quoteItems }, signal) : Promise.resolve(null)
   );
   const serverQuote = quote.status === 'success' ? quote.data : null;
 
@@ -227,9 +229,9 @@ function CheckoutForm({ account }: { account: Account | null }) {
   }
   if (addressesError) return <Screen edges={SCREEN_EDGES}><ErrorState error={addressesError} onRetry={reloadAddresses} /></Screen>;
 
-  const areas = areaList.data;
-  // A remembered area that the shop no longer serves is treated as not selected.
-  const selectedArea = areas.find((area) => area.id === details.deliveryAreaId);
+  // The area the server found for this pincode (null until the check answers, or when DoorKart does not deliver there).
+  const selectedArea = checkedArea ?? undefined;
+  const notServed = deliveryCheck.status === 'success' && deliveryCheck.data !== null && !deliveryCheck.data.serviceable;
   const pricedLines = lines.map((line) => ({
     unitPrice: line.product.sellingPrice,
     quantity: line.quantity,
@@ -240,10 +242,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
   const estimate = selectedArea ? (serverQuote?.totals ?? calculateOrderTotals(pricedLines, selectedArea)) : null;
   const isServerTotal = serverQuote !== null;
 
-  const errors = validateCheckoutDetails(
-    { ...details, deliveryAreaId: selectedArea?.id ?? null },
-    selectedArea
-  );
+  const errors = validateCheckoutDetails(details);
   const visibleErrors: CheckoutErrors = {};
   for (const field of Object.keys(errors) as CheckoutField[]) {
     if (hasSubmitted || touched[field]) {
@@ -274,21 +273,18 @@ function CheckoutForm({ account }: { account: Account | null }) {
     setDetails({ ...emptyCheckoutDetails, fullName: details.fullName, phone: details.phone });
   };
 
-  const selectArea = (area: DeliveryArea) => {
-    updateDetails({
-      deliveryAreaId: area.id,
-      // Convenience only: fill the pincode when the area has one and nothing was typed.
-      ...(area.pincode && details.pincode === '' ? { pincode: area.pincode } : {}),
-    });
-  };
-
   const handlePlaceOrder = async () => {
     if (isSavingAddress || isSubmitting) return;
     setHasSubmitted(true);
     const mobile = normalizeMobileNumber(details.phone);
-    if (hasErrors(errors) || !selectedArea || mobile === null) {
+    if (hasErrors(errors) || mobile === null) {
       setSubmitError('Please fix the highlighted details above.');
       scrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    // The server's answer for this pincode. If it could not be checked (offline), the order itself is checked.
+    if (notServed) {
+      setSubmitError(deliveryCheck.data?.message ?? 'We do not deliver to this pincode yet.');
       return;
     }
     setSubmitError(null);
@@ -304,8 +300,9 @@ function CheckoutForm({ account }: { account: Account | null }) {
         landmark: details.landmark.trim(),
         city: details.city.trim(),
         pincode: details.pincode.trim(),
+        ...(details.state.trim() ? { state: details.state.trim() } : {}),
+        ...(details.deliveryInstructions.trim() ? { deliveryInstructions: details.deliveryInstructions.trim() } : {}),
       },
-      deliveryAreaId: selectedArea.id,
       items: lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? {variantId:line.product.variantId} : {}), quantity: line.quantity })),
       paymentMethod: PAYMENT_METHOD,
       ...(estimate ? { expectedTotalPaise: estimate.grandTotal } : {}),
@@ -327,7 +324,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
           await addAddress({
             ...details,
             phone: mobile,
-            deliveryAreaId: selectedArea.id,
+            deliveryAreaId: null,
             label: addresses.length === 0 ? 'Home' : 'Other',
             isDefault: addresses.length === 0,
           });
@@ -428,27 +425,14 @@ function CheckoutForm({ account }: { account: Account | null }) {
             onBlur={(field) => setTouched((current) => ({ ...current, [field]: true }))}
           />}
 
-          <SectionCard title="Delivery area">
-            <AppText variant="caption" color="textSecondary">Choose the area that serves your address to confirm delivery charges.</AppText>
-            <DeliveryAreaSelector
-              areas={areas}
-              selectedAreaId={selectedArea?.id ?? null}
-              onSelect={selectArea}
-              error={visibleErrors.deliveryAreaId}
-            />
-            {selectedArea && /^[1-9]\d{5}$/.test(details.pincode.trim()) ? (
-              <AppText variant="captionStrong" color={errors.pincode ? 'danger' : 'success'} accessibilityLiveRegion="polite">
-                {errors.pincode ? errors.pincode : `Delivery available for ${details.pincode.trim()}`}
-              </AppText>
-            ) : null}
-            {selectedArea && minimumShortfall > 0 ? (
-              <AppText variant="caption" color="danger">
-                Minimum order for {selectedArea.name} is{' '}
-                {formatCurrency(selectedArea.minimumOrder ?? 0)}. Add{' '}
-                {formatCurrency(minimumShortfall)} more to place this order.
-              </AppText>
-            ) : null}
-          </SectionCard>
+          <ServiceabilityNotice check={deliveryCheck} />
+          {selectedArea && minimumShortfall > 0 ? (
+            <AppText variant="caption" color="danger">
+              Minimum order for {selectedArea.name} is{' '}
+              {formatCurrency(selectedArea.minimumOrder ?? 0)}. Add{' '}
+              {formatCurrency(minimumShortfall)} more to place this order.
+            </AppText>
+          ) : null}
 
           {selectedAddressId === null && addresses.length < MAX_SAVED_ADDRESSES ? (
             <View style={styles.saveRow}>
@@ -544,7 +528,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
                 title="Place order · COD"
                 loading={isSubmitting || isSavingAddress}
                 // A new order cannot be sent while an earlier one is unconfirmed.
-                disabled={areas.length === 0 || pending !== null}
+                disabled={notServed || pending !== null}
                 onPress={handlePlaceOrder}
               />
             </View>

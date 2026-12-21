@@ -45,8 +45,11 @@ export type CreateOrderRequest = {
     landmark: string;
     city: string;
     pincode: string;
+    state?: string;
+    deliveryInstructions?: string;
   };
-  deliveryAreaId: string;
+  /** Only from older app versions, which picked an area. The server now finds it from the address. */
+  deliveryAreaId?: string;
   items: { productId: string; variantId?: string; quantity: number }[];
   paymentMethod: PaymentMethod;
   /** The total shown at checkout. The server refuses the order if its own total differs. */

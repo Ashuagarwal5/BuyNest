@@ -13,6 +13,8 @@ function parseAddress(value: unknown): SavedAddress {
     fullName: asString(dto.fullName), phone: asString(dto.phone),
     addressLine1: asString(dto.addressLine1), addressLine2: asString(dto.addressLine2),
     landmark: asString(dto.landmark), city: asString(dto.city), pincode: asString(dto.pincode),
+    // Older servers send neither.
+    state: asNullableString(dto.state ?? null) ?? '', deliveryInstructions: asNullableString(dto.deliveryInstructions ?? null) ?? '',
     deliveryAreaId: asNullableString(dto.deliveryAreaId),
   };
 }

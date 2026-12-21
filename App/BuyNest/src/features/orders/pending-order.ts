@@ -61,8 +61,10 @@ export function fingerprintSubmission(submission: OrderSubmission): string {
       submission.address.landmark,
       submission.address.city,
       submission.address.pincode,
+      ...(submission.address.state ? [`state:${submission.address.state}`] : []),
+      ...(submission.address.deliveryInstructions ? [`note:${submission.address.deliveryInstructions}`] : []),
     ],
-    deliveryAreaId: submission.deliveryAreaId,
+    deliveryAreaId: submission.deliveryAreaId ?? null,
     items: submission.items
       .map((item) => item.variantId ? `${JSON.stringify([item.productId,item.variantId])}x${item.quantity}` : `${item.productId}x${item.quantity}`)
       .sort((a, b) => a.localeCompare(b)),
@@ -126,7 +128,10 @@ function isPendingAttempt(value: unknown): value is PendingOrderAttempt {
     isText(address.landmark) &&
     isText(address.city) &&
     isText(address.pincode) &&
-    isText(request.deliveryAreaId) &&
+    (address.state === undefined || isText(address.state)) &&
+    (address.deliveryInstructions === undefined || isText(address.deliveryInstructions)) &&
+    // Saved by older versions with an area; newer ones leave it out.
+    (request.deliveryAreaId === undefined || isText(request.deliveryAreaId)) &&
     request.paymentMethod === 'COD' &&
     Array.isArray(request.items) &&
     request.items.length > 0 &&

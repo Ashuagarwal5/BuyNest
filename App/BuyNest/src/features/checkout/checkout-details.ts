@@ -8,6 +8,14 @@ export type CheckoutDetails = {
   landmark: string;
   city: string;
   pincode: string;
+  /** Optional. */
+  state: string;
+  /** Optional: shown to the rider and the shop ("Ring twice, blue gate"). */
+  deliveryInstructions: string;
+  /**
+   * The area the server found for this address (from a saved address or the delivery check). Customers no longer
+   * pick it; the server decides again when the order is placed.
+   */
   deliveryAreaId: string | null;
 };
 
@@ -23,6 +31,8 @@ export const emptyCheckoutDetails: CheckoutDetails = {
   landmark: '',
   city: '',
   pincode: '',
+  state: '',
+  deliveryInstructions: '',
   deliveryAreaId: null,
 };
 
@@ -45,10 +55,8 @@ export function normalizeMobileNumber(input: string): string | null {
   return MOBILE_PATTERN.test(digits) ? digits : null;
 }
 
-export function validateCheckoutDetails(
-  details: CheckoutDetails,
-  selectedArea?: { pincode?: string | null }
-): CheckoutErrors {
+/** The details the customer typed. Whether DoorKart delivers there is the server's answer (the delivery check). */
+export function validateCheckoutDetails(details: CheckoutDetails): CheckoutErrors {
   const errors: CheckoutErrors = {};
 
   if (details.fullName.trim().length < 2) {
@@ -73,13 +81,13 @@ export function validateCheckoutDetails(
     errors.pincode = 'Enter your pincode';
   } else if (!PINCODE_PATTERN.test(details.pincode.trim())) {
     errors.pincode = 'Pincode must be 6 digits';
-  } else if (selectedArea && selectedArea.pincode !== details.pincode.trim()) {
-    errors.pincode =
-      'Delivery is unavailable for this pincode in the selected area. Check your address or choose another delivery area.';
   }
 
-  if (details.deliveryAreaId === null) {
-    errors.deliveryAreaId = 'Select your delivery area';
+  if (details.state.length > 100) {
+    errors.state = 'Keep the state under 100 characters';
+  }
+  if (details.deliveryInstructions.length > 200) {
+    errors.deliveryInstructions = 'Keep delivery instructions under 200 characters';
   }
 
   return errors;

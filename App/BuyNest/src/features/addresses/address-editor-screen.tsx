@@ -37,10 +37,9 @@ import {
   validateCheckoutDetails,
 } from '@/features/checkout/checkout-details';
 import { AddressForm } from '@/features/checkout/components/address-form';
-import { DeliveryAreaSelector } from '@/features/checkout/components/delivery-area-selector';
-import { useApiData } from '@/hooks/use-api-data';
+import { ServiceabilityNotice } from '@/features/checkout/components/serviceability-notice';
+import { useDeliveryCheck } from '@/features/checkout/use-delivery-check';
 import { useTheme } from '@/hooks/use-theme';
-import { fetchDeliveryAreas } from '@/services/api/catalog-api';
 import { toApiError } from '@/services/api/api-error';
 
 const SCREEN_EDGES = ['left', 'right', 'bottom'] as const;
@@ -51,7 +50,6 @@ export function AddressEditorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { addresses, isHydrated, error: addressError, reload } = useAddresses();
   const { state: auth, continueAsGuest, retrySession } = useAuth();
-  const areaList = useApiData('delivery-areas', (signal) => fetchDeliveryAreas(signal));
 
   const isNew = id === 'new';
   const existing = addresses.find((address) => address.id === id);
@@ -70,19 +68,11 @@ export function AddressEditorScreen() {
     );
   }
 
-  if (!isHydrated || areaList.status === 'loading') {
+  if (!isHydrated) {
     return (
       <Screen edges={SCREEN_EDGES}>
         <Stack.Screen options={{ title }} />
         <LoadingState />
-      </Screen>
-    );
-  }
-  if (areaList.status === 'error') {
-    return (
-      <Screen edges={SCREEN_EDGES}>
-        <Stack.Screen options={{ title }} />
-        <ErrorState error={areaList.error} onRetry={areaList.reload} />
       </Screen>
     );
   }
@@ -104,7 +94,6 @@ export function AddressEditorScreen() {
     <EditorForm
       key={`${auth.status === 'signedIn' ? auth.token : auth.status}:${existing?.id ?? 'new'}`}
       title={title}
-      areas={areaList.data}
       initial={
         existing
           ? { ...existing }
@@ -123,12 +112,10 @@ export function AddressEditorScreen() {
 
 function EditorForm({
   title,
-  areas,
   initial,
   editingId,
 }: {
   title: string;
-  areas: Awaited<ReturnType<typeof fetchDeliveryAreas>>;
   initial: AddressDraft;
   editingId: string | null;
 }) {
@@ -145,9 +132,9 @@ function EditorForm({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // A remembered area the shop no longer serves counts as not chosen.
-  const selectedArea = areas.find((area) => area.id === draft.deliveryAreaId);
-  const errors = validateCheckoutDetails({ ...draft, deliveryAreaId: selectedArea?.id ?? null }, selectedArea);
+  // Whether DoorKart delivers to this pincode. An address it does not serve can still be saved; orders check again.
+  const deliveryCheck = useDeliveryCheck(draft.pincode);
+  const errors = validateCheckoutDetails(draft);
   const visibleErrors: CheckoutErrors = {};
   for (const field of Object.keys(errors) as CheckoutField[]) {
     if (hasSubmitted || touched[field]) {
@@ -162,7 +149,7 @@ function EditorForm({
     if (isSaving) return;
     setHasSubmitted(true);
     const mobile = normalizeMobileNumber(draft.phone);
-    if (hasErrors(errors) || !selectedArea || mobile === null) {
+    if (hasErrors(errors) || mobile === null) {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
@@ -177,7 +164,10 @@ function EditorForm({
       landmark: draft.landmark.trim(),
       city: draft.city.trim(),
       pincode: draft.pincode.trim(),
-      deliveryAreaId: selectedArea.id,
+      state: draft.state.trim(),
+      deliveryInstructions: draft.deliveryInstructions.trim(),
+      // The server finds the area from the address.
+      deliveryAreaId: null,
     };
 
     setIsSaving(true);
@@ -242,19 +232,7 @@ function EditorForm({
             onBlur={(field) => setTouched((current) => ({ ...current, [field]: true }))}
           />
 
-          <SectionCard title="Delivery Area">
-            <DeliveryAreaSelector
-              areas={areas}
-              selectedAreaId={selectedArea?.id ?? null}
-              onSelect={(area) =>
-                change({
-                  deliveryAreaId: area.id,
-                  ...(area.pincode && draft.pincode === '' ? { pincode: area.pincode } : {}),
-                })
-              }
-              error={visibleErrors.deliveryAreaId}
-            />
-          </SectionCard>
+          <ServiceabilityNotice check={deliveryCheck} />
 
           <View style={styles.defaultRow}>
             <View style={styles.flex}>

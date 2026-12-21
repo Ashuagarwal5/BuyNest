@@ -26,6 +26,8 @@ export function AddressForm({ details, errors, onChange, onBlur, compact = false
   const landmarkRef = useRef<TextInputInstance>(null);
   const cityRef = useRef<TextInputInstance>(null);
   const pincodeRef = useRef<TextInputInstance>(null);
+  const stateRef = useRef<TextInputInstance>(null);
+  const instructionsRef = useRef<TextInputInstance>(null);
 
   const bind = (field: TextField) => ({
     value: details[field],
@@ -122,8 +124,32 @@ export function AddressForm({ details, errors, onChange, onBlur, compact = false
           autoComplete="postal-code"
           textContentType="postalCode"
           maxLength={6}
-          returnKeyType="done"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => stateRef.current?.focus()}
           {...bind('pincode')}
+        />
+        <FormField
+          ref={stateRef}
+          label="State"
+          optional
+          placeholder="For example Rajasthan"
+          autoCapitalize="words"
+          textContentType="addressState"
+          maxLength={100}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => instructionsRef.current?.focus()}
+          {...bind('state')}
+        />
+        <FormField
+          ref={instructionsRef}
+          label="Delivery instructions"
+          optional
+          placeholder="Gate, floor, when to call (seen by the delivery person)"
+          maxLength={200}
+          returnKeyType="done"
+          {...bind('deliveryInstructions')}
         />
       </SectionCard>
     </>

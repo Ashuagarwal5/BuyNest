@@ -24,6 +24,7 @@ export function formatAddressLines(address: CheckoutDetails): string[] {
     address.addressLine2.trim(),
     address.landmark.trim() ? `Near ${address.landmark.trim()}` : '',
     `${address.city.trim()} - ${address.pincode.trim()}`,
+    address.state.trim(),
   ].filter((line) => line !== '');
 }
 
@@ -49,6 +50,8 @@ export function toCheckoutDetails(address: SavedAddress): CheckoutDetails {
     landmark: address.landmark,
     city: address.city,
     pincode: address.pincode,
+    state: address.state,
+    deliveryInstructions: address.deliveryInstructions,
     deliveryAreaId: address.deliveryAreaId,
   };
 }

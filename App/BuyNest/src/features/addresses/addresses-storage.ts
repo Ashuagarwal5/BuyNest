@@ -30,6 +30,9 @@ function parseAddress(value: unknown): SavedAddress | null {
     landmark: text('landmark'),
     city: text('city'),
     pincode: text('pincode'),
+    // Missing in details saved before they existed.
+    state: text('state'),
+    deliveryInstructions: text('deliveryInstructions'),
     deliveryAreaId: text('deliveryAreaId') || null,
   };
 }

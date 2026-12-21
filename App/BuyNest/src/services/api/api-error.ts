@@ -44,6 +44,8 @@ type ServerErrorCode =
   | 'MINIMUM_ORDER_NOT_MET'
   | 'BELOW_MINIMUM_QUANTITY'
   | 'APP_UPDATE_REQUIRED'
+  | 'ADDRESS_NOT_SERVICEABLE'
+  | 'LOCATION_NOT_CHECKED'
   | 'PRICE_CHANGED'
   | 'TOO_MANY_OPEN_ORDERS'
   | 'CUSTOMER_BLOCKED'
@@ -88,6 +90,8 @@ const KNOWN_SERVER_CODES: ServerErrorCode[] = [
   'MINIMUM_ORDER_NOT_MET',
   'BELOW_MINIMUM_QUANTITY',
   'APP_UPDATE_REQUIRED',
+  'ADDRESS_NOT_SERVICEABLE',
+  'LOCATION_NOT_CHECKED',
   'PRICE_CHANGED',
   'TOO_MANY_OPEN_ORDERS',
   'CUSTOMER_BLOCKED',
@@ -127,6 +131,8 @@ const SHOW_SERVER_MESSAGE: ApiErrorCode[] = [
   'OUT_OF_STOCK',
   // "Gel pen has a minimum order of 3. You have 2."
   'BELOW_MINIMUM_QUANTITY',
+  // "We do not deliver to this pincode yet", "outside our delivery distance".
+  'ADDRESS_NOT_SERVICEABLE',
   'PRODUCT_UNAVAILABLE',
   'DELIVERY_AREA_UNAVAILABLE',
   'TOO_MANY_OPEN_ORDERS',
@@ -181,6 +187,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   MINIMUM_ORDER_NOT_MET: 'Your order is below the minimum for this delivery area.',
   BELOW_MINIMUM_QUANTITY: 'An item in your cart is below its minimum order quantity.',
   APP_UPDATE_REQUIRED: 'This version of DoorKart is out of date. Please update the app to continue.',
+  ADDRESS_NOT_SERVICEABLE: 'We do not deliver to this address yet.',
+  LOCATION_NOT_CHECKED: 'The shop is confirming this address. Please wait for their call.',
   PRICE_CHANGED: 'Prices or delivery charges changed. Check the new total and place the order again.',
   TOO_MANY_OPEN_ORDERS: 'You have too many orders waiting for confirmation.',
   CUSTOMER_BLOCKED: 'We are not able to take this order. Please contact the shop.',

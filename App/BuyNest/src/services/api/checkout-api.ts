@@ -43,7 +43,7 @@ function parseQuote(value: unknown): CheckoutQuote {
 }
 
 export function fetchCheckoutQuote(
-  body: { deliveryAreaId: string; pincode?: string; items: QuoteItem[] },
+  body: { deliveryAreaId?: string; pincode?: string; items: QuoteItem[] },
   signal?: AbortSignal
 ): Promise<CheckoutQuote> {
   return apiRequest('/checkout/quote', { method: 'POST', body, signal, parse: parseQuote });
