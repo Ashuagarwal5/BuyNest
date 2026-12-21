@@ -17,7 +17,7 @@ type CartItemProps = {
 
 export function CartItem({ line }: CartItemProps) {
   const theme = useTheme();
-  const { increment, decrement, removeItem } = useCart();
+  const { increment, decrement, removeItem, decreaseRemoves } = useCart();
   const { product, quantity, lineTotal } = line;
   const restockNote = describeRestockWait(product, quantity);
 
@@ -47,6 +47,7 @@ export function CartItem({ line }: CartItemProps) {
           onIncrement={() => increment(product)}
           onDecrement={() => decrement(product)}
           canIncrement={quantity < product.stockQuantity}
+          decrementRemoves={decreaseRemoves(product)}
         />
       </View>
 

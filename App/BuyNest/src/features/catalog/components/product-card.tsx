@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/icon';
 import { QuantitySelector } from '@/components/ui/quantity-selector';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useCart } from '@/features/cart/cart-context';
+import { canMeetMinimum, describeMinimum } from '@/features/cart/minimum-quantity';
 import { ProductImage } from '@/features/catalog/components/product-image';
 import { SaleCountdown } from '@/features/catalog/components/sale-countdown';
 import { useSale } from '@/features/catalog/use-sale';
@@ -27,15 +28,17 @@ type ProductCardProps = {
  */
 export function ProductCard({ product, style }: ProductCardProps) {
   const theme = useTheme();
-  const { getQuantity, getAvailableQuantity, addItem, increment, decrement } = useCart();
+  const { getQuantity, getAvailableQuantity, getStartingQuantity, decreaseRemoves, addItem, increment, decrement } = useCart();
   const quantityInCart = getQuantity(product.id);
-  const isOutOfStock = product.stockQuantity <= 0;
+  const isOutOfStock = !canMeetMinimum(product);
+  const minimumNote = describeMinimum(product);
   const sale = useSale(product);
   const price = sale.sellingPrice;
   const discount = getDiscountPercent(product.mrp, price);
   const stockStatus = getStockStatus(product);
   const isLowStock = !isOutOfStock && stockStatus.color === 'accent';
-  const canAdd = getAvailableQuantity(product) > 0;
+  // The first tap adds the minimum order quantity, so that many must still be available.
+  const canAdd = getAvailableQuantity(product) >= (quantityInCart > 0 ? 1 : getStartingQuantity(product));
 
   return (
     <View
@@ -101,6 +104,11 @@ export function ProductCard({ product, style }: ProductCardProps) {
             <AppText numberOfLines={2} style={styles.name}>
               {product.name}
             </AppText>
+            {minimumNote && !isOutOfStock ? (
+              <AppText variant="caption" color="textSecondary" numberOfLines={1}>
+                {minimumNote}
+              </AppText>
+            ) : null}
           </View>
         </Pressable>
       </Link>
@@ -134,6 +142,7 @@ export function ProductCard({ product, style }: ProductCardProps) {
             onIncrement={() => increment(product)}
             onDecrement={() => decrement(product)}
             canIncrement={canAdd}
+            decrementRemoves={decreaseRemoves(product)}
           />
         ) : (
           <Pressable

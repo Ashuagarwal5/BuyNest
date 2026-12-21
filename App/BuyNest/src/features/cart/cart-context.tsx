@@ -1,4 +1,5 @@
 import { cartProductKey, cartRemainingPacks, cartStockIssue } from './product-pack';
+import { decreaseRemovesLine, minimumIssue, startingQuantity } from './minimum-quantity';
 import {
   createContext,
   type PropsWithChildren,
@@ -36,6 +37,10 @@ type CartContextValue = {
   isHydrated: boolean;
   getQuantity: (productId: string) => number;
   getAvailableQuantity: (product: Product) => number;
+  /** Where a new line of `product` starts: its minimum order quantity, less what its other lines already hold. */
+  getStartingQuantity: (product: Product) => number;
+  /** True when "−" on this line would take the product below its minimum, so it removes the line instead. */
+  decreaseRemoves: (product: Product) => boolean;
   addItem: (product: Product, quantity?: number) => void;
   increment: (product: Product) => void;
   decrement: (product: Product) => void;
@@ -88,7 +93,7 @@ export function CartProvider({ children }: PropsWithChildren) {
     product,
     quantity,
     lineTotal: calculateLineTotal(product.sellingPrice, quantity),
-    issue: getIssue(product, quantity) ?? cartStockIssue(product, state.entries),
+    issue: getIssue(product, quantity) ?? minimumIssue(product, state.entries) ?? cartStockIssue(product, state.entries),
   }));
 
   const getQuantity = (productId: string) => getEntryQuantity(state, productId);
@@ -131,14 +136,19 @@ export function CartProvider({ children }: PropsWithChildren) {
     isHydrated,
     getQuantity,
     getAvailableQuantity: product => cartRemainingPacks(product,state.entries),
+    getStartingQuantity: (product) => startingQuantity(product, state.entries),
+    decreaseRemoves: (product) => decreaseRemovesLine(product, state.entries),
     addItem: (product, quantity = 1) => dispatch({ type: 'add', product, quantity }),
     increment: (product) => dispatch({ type: 'add', product, quantity: 1 }),
+    // Below the minimum a line cannot be ordered, so "−" at the minimum removes the whole line.
     decrement: (product) =>
-      dispatch({
-        type: 'setQuantity',
-        productId: cartProductKey(product),
-        quantity: getQuantity(cartProductKey(product)) - 1,
-      }),
+      decreaseRemovesLine(product, state.entries)
+        ? dispatch({ type: 'remove', productId: cartProductKey(product) })
+        : dispatch({
+            type: 'setQuantity',
+            productId: cartProductKey(product),
+            quantity: getQuantity(cartProductKey(product)) - 1,
+          }),
     removeItem: (productId) => dispatch({ type: 'remove', productId }),
     clear: () => dispatch({ type: 'clear' }),
     clearIfMatches: (fingerprint) => dispatch({ type: 'clearIfMatches', fingerprint }),

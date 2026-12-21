@@ -13,6 +13,7 @@ import { QuantitySelector } from '@/components/ui/quantity-selector';
 import { Screen } from '@/components/ui/screen';
 import { Radius, Spacing } from '@/constants/theme';
 import { useCart } from '@/features/cart/cart-context';
+import { describeMinimum } from '@/features/cart/minimum-quantity';
 import { ProductReviews } from '@/features/reviews/product-reviews';
 import { WishlistButton } from '@/features/wishlist/components/wishlist-button';
 import { PriceDisplay } from '@/features/catalog/components/price-display';
@@ -69,16 +70,21 @@ type ProductDetailsProps = {
 function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProps) {
   const theme = useTheme();
   const router = useRouter();
-  const { getQuantity, getAvailableQuantity, addItem } = useCart();
-  const [selectedQuantity, setSelectedQuantity] = useState(1);
+  const { getQuantity, getAvailableQuantity, getStartingQuantity, addItem } = useCart();
+  // Null until the customer changes it: the counter then starts at the minimum order quantity.
+  const [selectedQuantity, setSelectedQuantity] = useState<number | null>(null);
 
   const [variantId, setVariantId] = useState<string | undefined>();
   const selectedProduct = selectProductPack(product, variantId);
   const quantityInCart = getQuantity(cartProductKey(selectedProduct));
   const remainingStock = getAvailableQuantity(selectedProduct);
-  const canAdd = remainingStock > 0;
+  // A new line must reach the minimum (with the product's other packs in the cart counted); more of a line
+  // already in the cart can be added one at a time.
+  const startQuantity = quantityInCart > 0 ? 1 : getStartingQuantity(selectedProduct);
+  const canAdd = remainingStock >= startQuantity;
+  const minimumNote = describeMinimum(product);
   // Stock can shrink while this screen is open (items added elsewhere), so clamp on read.
-  const quantity = Math.max(1, Math.min(selectedQuantity, remainingStock));
+  const quantity = Math.max(startQuantity, Math.min(selectedQuantity ?? startQuantity, remainingStock));
   const stockStatus = getStockStatus(selectedProduct);
   const restockNote = describeRestockWait(selectedProduct, quantity, quantityInCart);
   const quantityLabel = variantId || product.kind === 'COMBO'
@@ -87,7 +93,7 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
 
   const addSelectedToCart = () => {
     addItem(selectedProduct, quantity);
-    setSelectedQuantity(1);
+    setSelectedQuantity(null);
   };
 
   const buyNow = () => {
@@ -133,11 +139,11 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
           <AppText variant="caption" color="textSecondary">Compare prices. Quantity below counts packs.</AppText>
           <PackOption label="Single unit" units={1} price={product.sellingPrice} mrp={product.mrp}
             selected={!variantId} available={getAvailableQuantity(product) > 0}
-            onPress={() => { setVariantId(undefined); setSelectedQuantity(1); }} />
+            onPress={() => { setVariantId(undefined); setSelectedQuantity(null); }} />
           {product.variants?.map(pack => <PackOption key={pack.id} label={pack.label} units={pack.unitsPerPack}
             price={pack.sellingPrice} mrp={pack.mrp} selected={variantId === pack.id}
             available={getAvailableQuantity(selectProductPack(product, pack.id)) > 0}
-            onPress={() => { setVariantId(pack.id); setSelectedQuantity(1); }} />)}
+            onPress={() => { setVariantId(pack.id); setSelectedQuantity(null); }} />)}
         </View>}
         {product.kind === 'COMBO' && (
           <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -161,8 +167,18 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
               onIncrement={() => setSelectedQuantity(quantity + 1)}
               onDecrement={() => setSelectedQuantity(quantity - 1)}
               canIncrement={quantity < remainingStock}
-              canDecrement={quantity > 1}
+              canDecrement={quantity > startQuantity}
             />
+            {minimumNote ? (
+              <AppText variant="caption" color="textSecondary">
+                {variantId ? `${minimumNote}. Packs count by the pieces inside them.` : minimumNote}
+              </AppText>
+            ) : null}
+            {!canAdd && remainingStock > 0 ? (
+              <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">
+                {`Only ${remainingStock} more can be added, below the minimum order.`}
+              </AppText>
+            ) : null}
             {restockNote ? (
               <AppText variant="caption" color="accent" accessibilityLiveRegion="polite">
                 {restockNote}

@@ -47,6 +47,11 @@ export type Product = {
    * takes backorders: the rest are delivered after a restock. Missing in older saved carts.
    */
   readyQuantity?: number;
+  /**
+   * The fewest pieces one order may contain, counted across all lines of this product (packs by the pieces
+   * inside them; combos in combo units). Missing from older servers and saved carts, which means 1.
+   */
+  minOrderQuantity?: number;
   isFeatured: boolean;
   isNew: boolean;
 };

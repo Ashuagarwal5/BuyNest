@@ -1,4 +1,5 @@
 import type { ThemeColor } from '@/constants/theme';
+import { canMeetMinimum } from '@/features/cart/minimum-quantity';
 import type { Product } from '@/types/catalog';
 
 /** "Only 4 left" shows at or below this many units. */
@@ -22,7 +23,8 @@ export function getUnitsAwaitingRestock(product: Product, quantity: number): num
 export function getStockStatus(product: Product): { label: string; color: ThemeColor } {
   const ready = getReadyQuantity(product);
   const takesBackorders = product.stockQuantity > ready;
-  if (product.stockQuantity <= 0) {
+  // Fewer than the minimum order quantity cannot be ordered at all, so that counts as out of stock too.
+  if (product.stockQuantity <= 0 || !canMeetMinimum(product)) {
     return { label: 'Out of stock', color: 'danger' };
   }
   if (ready <= 0) {

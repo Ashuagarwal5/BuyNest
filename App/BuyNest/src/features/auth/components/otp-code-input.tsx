@@ -3,14 +3,17 @@ import { StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Radius, Spacing } from '@/constants/theme';
+import { nextOtpValue, OTP_LENGTH } from '@/features/auth/otp-code';
 import { useTheme } from '@/hooks/use-theme';
 
-export const OTP_LENGTH = 6;
+export { OTP_LENGTH };
 
 type OtpCodeInputProps = {
   value: string;
   /** Receives digits only, at most OTP_LENGTH of them. */
   onChange: (digits: string) => void;
+  /** Text pasted or autofilled into the field that holds no single clear code. */
+  onRejectedPaste?: (message: string) => void;
   hasError?: boolean;
   editable?: boolean;
 };
@@ -19,7 +22,7 @@ type OtpCodeInputProps = {
  * One box per digit. A single real text field sits on top of the boxes, so typing, pasting and
  * the phone's one-time-code autofill all behave like a normal input.
  */
-export function OtpCodeInput({ value, onChange, hasError = false, editable = true }: OtpCodeInputProps) {
+export function OtpCodeInput({ value, onChange, onRejectedPaste, hasError = false, editable = true }: OtpCodeInputProps) {
   const theme = useTheme();
   const [isFocused, setIsFocused] = useState(false);
   const activeIndex = Math.min(value.length, OTP_LENGTH - 1);
@@ -48,13 +51,18 @@ export function OtpCodeInput({ value, onChange, hasError = false, editable = tru
       <TextInput
         accessibilityLabel={`${OTP_LENGTH}-digit code`}
         value={value}
-        onChangeText={(text) => onChange(text.replace(/\D/g, '').slice(0, OTP_LENGTH))}
+        onChangeText={(text) => {
+          const next = nextOtpValue(value, text);
+          if ('digits' in next) onChange(next.digits);
+          else onRejectedPaste?.(next.error);
+        }}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
         keyboardType="number-pad"
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
-        maxLength={OTP_LENGTH}
+        // No native maxLength: it would cut a pasted "482 913" to "482 91" before the digits are picked out.
+        // nextOtpValue keeps the field to six digits instead.
         editable={editable}
         autoFocus
         caretHidden

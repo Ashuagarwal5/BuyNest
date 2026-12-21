@@ -1,5 +1,6 @@
 import { cartProductKey, cartRemainingPacks, selectProductPack } from './product-pack';
 import { fingerprintCartItems } from './cart-fingerprint';
+import { startingQuantity } from './minimum-quantity';
 import type { Product } from '../../types/catalog';
 
 /**
@@ -38,8 +39,17 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
     case 'add': {
       const { product } = action;
       const current = getEntryQuantity(state, cartProductKey(product));
+      const remaining = cartRemainingPacks(product, state.entries);
+      // A new line starts at the product's minimum order quantity (with its other lines counted), never below.
+      // If even that many are not available, nothing is added: a line below the minimum could not be ordered.
+      // Above the minimum, a request for more than is left is trimmed to what is left, as before.
+      const start = current === 0 ? startingQuantity(product, state.entries) : 0;
+      if (start > remaining) {
+        return state;
+      }
+      const requested = Math.max(action.quantity, start);
       // Never above the stock the server last reported for this product.
-      const quantity = current + Math.min(Math.max(action.quantity, 0), cartRemainingPacks(product, state.entries));
+      const quantity = current + Math.min(Math.max(requested, 0), remaining);
       if (quantity <= 0) {
         return state;
       }

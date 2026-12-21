@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -6,6 +7,7 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { TextLink } from '@/components/ui/text-link';
 import { Radius, Spacing } from '@/constants/theme';
 import { OTP_LENGTH, OtpCodeInput } from '@/features/auth/components/otp-code-input';
+import { canReadClipboard, readCodeFromClipboard } from '@/features/auth/otp-paste';
 import { useTheme } from '@/hooks/use-theme';
 
 function formatCountdown(totalSeconds: number) {
@@ -53,11 +55,32 @@ export function VerifyCodePanel({
   const theme = useTheme();
   const isExpired = secondsToExpiry <= 0;
   const canVerify = !disabled && !isExpired && !attemptsExhausted;
+  const [pasteMessage, setPasteMessage] = useState<string | null>(null);
+  const [isPasting, setIsPasting] = useState(false);
+  const canPaste = canReadClipboard();
 
+  // A full code verifies on its own, once: the same code is not sent again until it changes, so a wrong code
+  // pasted twice is not checked twice.
   const changeCode = (next: string) => {
+    setPasteMessage(null);
     onCodeChange(next);
     if (next.length === OTP_LENGTH && next !== code && canVerify && !isBusy) {
       onVerify(next);
+    }
+  };
+
+  // Reads the clipboard only now, because the customer tapped Paste.
+  const pasteCode = async () => {
+    if (isPasting) return;
+    setIsPasting(true);
+    try {
+      const pasted = await readCodeFromClipboard();
+      if ('code' in pasted) changeCode(pasted.code);
+      else setPasteMessage(pasted.error);
+    } catch {
+      setPasteMessage('Couldn’t read what you copied. Type the code instead.');
+    } finally {
+      setIsPasting(false);
     }
   };
 
@@ -78,7 +101,28 @@ export function VerifyCodePanel({
         </AppText>
       </View>
 
-      <OtpCodeInput value={code} onChange={changeCode} hasError={Boolean(error)} editable={!isBusy && !disabled} />
+      <OtpCodeInput
+        value={code}
+        onChange={changeCode}
+        onRejectedPaste={setPasteMessage}
+        hasError={Boolean(error)}
+        editable={!isBusy && !disabled}
+      />
+
+      {canPaste ? (
+        <View style={styles.paste}>
+          <TextLink
+            title={isPasting ? 'Pasting…' : 'Paste code'}
+            disabled={isBusy || disabled || isPasting}
+            onPress={pasteCode}
+          />
+        </View>
+      ) : null}
+      {pasteMessage ? (
+        <AppText variant="caption" color="danger" accessibilityRole="alert" style={styles.centered}>
+          {pasteMessage}
+        </AppText>
+      ) : null}
 
       {error ? (
         <AppText variant="caption" color="danger" accessibilityRole="alert" style={styles.centered}>
@@ -125,6 +169,7 @@ const styles = StyleSheet.create({
   },
   copy: { gap: Spacing.one },
   centered: { textAlign: 'center' },
+  paste: { alignItems: 'center' },
   links: {
     flexDirection: 'row',
     flexWrap: 'wrap',

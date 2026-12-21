@@ -11,6 +11,8 @@ type QuantitySelectorProps = {
   onDecrement: () => void;
   canIncrement?: boolean;
   canDecrement?: boolean;
+  /** "−" removes the item (for example at its minimum order quantity): shows a bin and says so. */
+  decrementRemoves?: boolean;
   size?: 'medium' | 'small' | 'compact';
 };
 
@@ -22,6 +24,7 @@ export function QuantitySelector({
   onDecrement,
   canIncrement = true,
   canDecrement = true,
+  decrementRemoves = false,
   size = 'medium',
 }: QuantitySelectorProps) {
   const theme = useTheme();
@@ -48,7 +51,9 @@ export function QuantitySelector({
 
   return (
     <View style={[styles.container, { borderColor: theme.primary, backgroundColor: theme.primarySoft }]}>
-      {renderButton('remove', 'Decrease quantity', onDecrement, canDecrement)}
+      {decrementRemoves
+        ? renderButton('delete', 'Remove from cart', onDecrement, canDecrement)
+        : renderButton('remove', 'Decrease quantity', onDecrement, canDecrement)}
       <AppText
         variant={size === 'medium' ? 'bodyStrong' : 'captionStrong'}
         style={styles.quantity}

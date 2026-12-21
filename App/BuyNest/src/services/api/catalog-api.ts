@@ -69,6 +69,8 @@ function parseProduct(value: unknown): Product {
     saleEndsAt: optionalTime(dto.saleEndsAt),
     stockQuantity: Math.max(asInteger(dto.availableQuantity), 0),
     readyQuantity: optionalCount(dto.readyQuantity),
+    // A server from before minimum quantities sends none: no minimum.
+    minOrderQuantity: Math.max(optionalCount(dto.minOrderQuantity) ?? 1, 1),
     isFeatured: asBoolean(dto.isFeatured),
     isNew: asBoolean(dto.isNew),
   };
