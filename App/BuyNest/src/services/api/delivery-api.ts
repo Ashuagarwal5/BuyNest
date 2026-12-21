@@ -34,6 +34,7 @@ function parseCheck(value: unknown): DeliveryCheck {
   };
 }
 
-export function checkDelivery(pincode: string, signal?: AbortSignal): Promise<DeliveryCheck> {
-  return apiRequest('/delivery/check', { method: 'POST', body: { pincode }, signal, parse: parseCheck });
+export function checkDelivery(pincode: string, pin: { latitude: number; longitude: number } | null, signal?: AbortSignal): Promise<DeliveryCheck> {
+  const body = pin ? { pincode, latitude: pin.latitude, longitude: pin.longitude } : { pincode };
+  return apiRequest('/delivery/check', { method: 'POST', body, signal, parse: parseCheck });
 }

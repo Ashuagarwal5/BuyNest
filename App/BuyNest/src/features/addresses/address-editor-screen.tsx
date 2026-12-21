@@ -133,7 +133,7 @@ function EditorForm({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Whether DoorKart delivers to this pincode. An address it does not serve can still be saved; orders check again.
-  const deliveryCheck = useDeliveryCheck(draft.pincode);
+  const deliveryCheck = useDeliveryCheck(draft.pincode, draft.pin);
   const errors = validateCheckoutDetails(draft);
   const visibleErrors: CheckoutErrors = {};
   for (const field of Object.keys(errors) as CheckoutField[]) {
@@ -168,6 +168,7 @@ function EditorForm({
       deliveryInstructions: draft.deliveryInstructions.trim(),
       // The server finds the area from the address.
       deliveryAreaId: null,
+      pin: draft.pin,
     };
 
     setIsSaving(true);
@@ -230,6 +231,7 @@ function EditorForm({
             errors={visibleErrors}
             onChange={(field, value) => change({ [field]: value })}
             onBlur={(field) => setTouched((current) => ({ ...current, [field]: true }))}
+            onPinChange={change}
           />
 
           <ServiceabilityNotice check={deliveryCheck} />

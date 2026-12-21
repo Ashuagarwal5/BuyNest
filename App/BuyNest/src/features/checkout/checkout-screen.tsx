@@ -29,6 +29,7 @@ import {
   emptyCheckoutDetails,
   hasErrors,
   normalizeMobileNumber,
+  pinFields,
   validateCheckoutDetails,
 } from '@/features/checkout/checkout-details';
 import { loadSavedCheckoutDetails, saveCheckoutDetails } from '@/features/checkout/checkout-storage';
@@ -179,16 +180,17 @@ function CheckoutForm({ account }: { account: Account | null }) {
 
   // Whether DoorKart delivers to the pincode typed so far, and the area the server finds for it. Customers no longer
   // pick an area; the server decides again when the order is placed.
-  const deliveryCheck = useDeliveryCheck(details.pincode);
+  const deliveryCheck = useDeliveryCheck(details.pincode, details.pin);
   const checkedArea = deliveryCheck.status === 'success' && deliveryCheck.data?.serviceable ? deliveryCheck.data.area : null;
 
   // The server's own price for this cart and address: what the order will really cost. Asked again whenever the cart
   // or a complete pincode changes; the app's own figure below is only shown while this loads or if it fails.
   const quoteItems = lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? { variantId: line.product.variantId } : {}), quantity: line.quantity }));
   const quotePincode = checkedArea && /^[1-9]\d{5}$/.test(details.pincode.trim()) ? details.pincode.trim() : undefined;
-  const quoteKey = quotePincode && quoteItems.length > 0 ? JSON.stringify([quotePincode, quoteItems]) : 'none';
+  const quotePin = details.pin ? { latitude: details.pin.latitude, longitude: details.pin.longitude } : {};
+  const quoteKey = quotePincode && quoteItems.length > 0 ? JSON.stringify([quotePincode, quotePin, quoteItems]) : 'none';
   const quote = useApiData(`checkout-quote:${quoteKey}`, (signal) =>
-    quotePincode && quoteItems.length > 0 ? fetchCheckoutQuote({ pincode: quotePincode, items: quoteItems }, signal) : Promise.resolve(null)
+    quotePincode && quoteItems.length > 0 ? fetchCheckoutQuote({ pincode: quotePincode, ...quotePin, items: quoteItems }, signal) : Promise.resolve(null)
   );
   const serverQuote = quote.status === 'success' ? quote.data : null;
 
@@ -302,6 +304,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
         pincode: details.pincode.trim(),
         ...(details.state.trim() ? { state: details.state.trim() } : {}),
         ...(details.deliveryInstructions.trim() ? { deliveryInstructions: details.deliveryInstructions.trim() } : {}),
+        ...pinFields(details.pin),
       },
       items: lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? {variantId:line.product.variantId} : {}), quantity: line.quantity })),
       paymentMethod: PAYMENT_METHOD,
@@ -423,6 +426,7 @@ function CheckoutForm({ account }: { account: Account | null }) {
             errors={visibleErrors}
             onChange={(field, value) => updateDetails({ [field]: value })}
             onBlur={(field) => setTouched((current) => ({ ...current, [field]: true }))}
+            onPinChange={updateDetails}
           />}
 
           <ServiceabilityNotice check={deliveryCheck} />

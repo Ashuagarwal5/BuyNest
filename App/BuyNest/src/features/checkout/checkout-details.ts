@@ -1,5 +1,11 @@
 /** What the customer fills in at checkout, plus the rules for whether it is acceptable. */
 
+/**
+ * Where the customer put the pin on the map: optional, and customer-given. `pincode` is the one the phone read for
+ * that spot, when it could (null otherwise): only used to warn when it differs from the typed pincode.
+ */
+export type MapPin = { latitude: number; longitude: number; pincode: string | null };
+
 export type CheckoutDetails = {
   fullName: string;
   phone: string;
@@ -17,6 +23,8 @@ export type CheckoutDetails = {
    * pick it; the server decides again when the order is placed.
    */
   deliveryAreaId: string | null;
+  /** The map pin, when the customer placed one. */
+  pin: MapPin | null;
 };
 
 export type CheckoutField = keyof CheckoutDetails;
@@ -34,6 +42,7 @@ export const emptyCheckoutDetails: CheckoutDetails = {
   state: '',
   deliveryInstructions: '',
   deliveryAreaId: null,
+  pin: null,
 };
 
 const MOBILE_PATTERN = /^[6-9]\d{9}$/;
@@ -91,6 +100,30 @@ export function validateCheckoutDetails(details: CheckoutDetails): CheckoutError
   }
 
   return errors;
+}
+
+/** Six decimal places (about 10 cm), as the server stores them. */
+export const roundCoordinate = (value: number) => Math.round(value * 1e6) / 1e6;
+
+/** A saved pin, or null when there is none or it is not a valid point (older saves have none). */
+export function parseMapPin(value: unknown): MapPin | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { latitude, longitude, pincode } = value as Record<string, unknown>;
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  return { latitude, longitude, pincode: typeof pincode === 'string' && PINCODE_PATTERN.test(pincode) ? pincode : null };
+}
+
+/** The pincode the phone read from the pin, when it differs from the typed one (null when they agree or it is unknown). */
+export function pinPincodeMismatch(details: Pick<CheckoutDetails, 'pincode' | 'pin'>): string | null {
+  const read = details.pin?.pincode ?? null;
+  return read !== null && PINCODE_PATTERN.test(details.pincode.trim()) && read !== details.pincode.trim() ? read : null;
+}
+
+/** The pin as the server takes it with an address or an order: nothing when there is no pin. */
+export function pinFields(pin: MapPin | null): { latitude?: number; longitude?: number; pinPincode?: string } {
+  if (!pin) return {};
+  return { latitude: pin.latitude, longitude: pin.longitude, ...(pin.pincode ? { pinPincode: pin.pincode } : {}) };
 }
 
 export function hasErrors(errors: CheckoutErrors): boolean {

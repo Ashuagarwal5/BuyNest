@@ -3,7 +3,7 @@
  * This is a local convenience only; it is not an account and nothing is sent anywhere.
  */
 
-import type { CheckoutDetails } from '@/features/checkout/checkout-details';
+import { parseMapPin, type CheckoutDetails } from '@/features/checkout/checkout-details';
 import { readJson, StorageKeys, writeJson } from '@/services/storage';
 
 export async function loadSavedCheckoutDetails(): Promise<CheckoutDetails | null> {
@@ -30,6 +30,7 @@ export async function loadSavedCheckoutDetails(): Promise<CheckoutDetails | null
     state: text('state'),
     deliveryInstructions: text('deliveryInstructions'),
     deliveryAreaId: text('deliveryAreaId') || null,
+    pin: parseMapPin(saved.pin),
   };
 }
 

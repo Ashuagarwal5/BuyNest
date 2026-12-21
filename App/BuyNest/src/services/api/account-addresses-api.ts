@@ -16,17 +16,24 @@ function parseAddress(value: unknown): SavedAddress {
     // Older servers send neither.
     state: asNullableString(dto.state ?? null) ?? '', deliveryInstructions: asNullableString(dto.deliveryInstructions ?? null) ?? '',
     deliveryAreaId: asNullableString(dto.deliveryAreaId),
+    // The server keeps the pin, not the pincode the phone read for it.
+    pin: typeof dto.latitude === 'number' && typeof dto.longitude === 'number' ? { latitude: dto.latitude, longitude: dto.longitude, pincode: null } : null,
   };
+}
+
+/** The draft as the server takes it: the pin as latitude and longitude (null for none). */
+function addressBody({ pin, ...draft }: AddressDraft) {
+  return { ...draft, latitude: pin?.latitude ?? null, longitude: pin?.longitude ?? null };
 }
 
 export const fetchAccountAddresses = (token: string, signal?: AbortSignal) =>
   apiRequest('/account/addresses', { headers: bearer(token), signal, parse: (data) => asArray(data, parseAddress) });
 
 export const addAccountAddress = (token: string, draft: AddressDraft) =>
-  apiRequest('/account/addresses', { method: 'POST', headers: bearer(token), body: draft, parse: parseAddress });
+  apiRequest('/account/addresses', { method: 'POST', headers: bearer(token), body: addressBody(draft), parse: parseAddress });
 
 export const updateAccountAddress = (token: string, id: string, draft: AddressDraft) =>
-  apiRequest(addressPath(id), { method: 'PATCH', headers: bearer(token), body: draft, parse: parseAddress });
+  apiRequest(addressPath(id), { method: 'PATCH', headers: bearer(token), body: addressBody(draft), parse: parseAddress });
 
 export const removeAccountAddress = (token: string, id: string) =>
   apiRequest(addressPath(id), { method: 'DELETE', headers: bearer(token), parse: (data) => {

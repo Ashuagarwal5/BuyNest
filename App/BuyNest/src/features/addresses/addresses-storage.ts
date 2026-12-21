@@ -4,6 +4,7 @@ import {
   MAX_SAVED_ADDRESSES,
   type SavedAddress,
 } from '@/features/addresses/address-types';
+import { parseMapPin } from '@/features/checkout/checkout-details';
 import { readJson, StorageKeys, writeJson } from '@/services/storage';
 
 function parseAddress(value: unknown): SavedAddress | null {
@@ -34,6 +35,7 @@ function parseAddress(value: unknown): SavedAddress | null {
     state: text('state'),
     deliveryInstructions: text('deliveryInstructions'),
     deliveryAreaId: text('deliveryAreaId') || null,
+    pin: parseMapPin(entry['pin']),
   };
 }
 

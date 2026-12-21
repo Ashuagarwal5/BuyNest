@@ -220,7 +220,15 @@ export type ShopInfo = {
   hours: string | null;
   privacyPolicyUrl: string | null;
   termsUrl: string | null;
+  /** Where the shop is, when the admin set it: the map pin picker opens there. */
+  location: { latitude: number; longitude: number } | null;
 };
+
+function parseLocation(value: unknown): ShopInfo['location'] {
+  if (typeof value !== 'object' || value === null) return null;
+  const { latitude, longitude } = value as Record<string, unknown>;
+  return typeof latitude === 'number' && typeof longitude === 'number' ? { latitude, longitude } : null;
+}
 
 export function fetchShopInfo(signal?: AbortSignal): Promise<ShopInfo> {
   return apiRequest('/shop', {
@@ -235,6 +243,8 @@ export function fetchShopInfo(signal?: AbortSignal): Promise<ShopInfo> {
         hours: asNullableString(dto.hours),
         privacyPolicyUrl: asNullableString(dto.privacyPolicyUrl),
         termsUrl: asNullableString(dto.termsUrl),
+        // Older servers send none.
+        location: parseLocation(dto.location),
       };
     },
   });

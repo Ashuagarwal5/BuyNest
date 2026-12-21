@@ -53,5 +53,6 @@ export function toCheckoutDetails(address: SavedAddress): CheckoutDetails {
     state: address.state,
     deliveryInstructions: address.deliveryInstructions,
     deliveryAreaId: address.deliveryAreaId,
+    pin: address.pin,
   };
 }

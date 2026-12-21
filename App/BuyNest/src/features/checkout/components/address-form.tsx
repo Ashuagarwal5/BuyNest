@@ -4,9 +4,10 @@ import type { TextInputInstance } from 'react-native';
 import { FormField } from '@/components/ui/form-field';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { SectionCard } from '@/components/ui/section-card';
+import { MapPinField } from '@/features/addresses/components/map-pin-field';
 import type { CheckoutDetails, CheckoutErrors } from '@/features/checkout/checkout-details';
 
-type TextField = Exclude<keyof CheckoutDetails, 'deliveryAreaId'>;
+type TextField = Exclude<keyof CheckoutDetails, 'deliveryAreaId' | 'pin'>;
 
 type AddressFormProps = {
   details: CheckoutDetails;
@@ -14,10 +15,12 @@ type AddressFormProps = {
   errors: CheckoutErrors;
   onChange: (field: TextField, value: string) => void;
   onBlur: (field: TextField) => void;
+  /** The map pin was added, moved or removed (with any empty fields the phone could fill in). */
+  onPinChange: (changes: Partial<CheckoutDetails>) => void;
   compact?: boolean;
 };
 
-export function AddressForm({ details, errors, onChange, onBlur, compact = false }: AddressFormProps) {
+export function AddressForm({ details, errors, onChange, onBlur, onPinChange, compact = false }: AddressFormProps) {
   const [showOptional, setShowOptional] = useState(false);
   const optionalVisible = !compact || showOptional || Boolean(details.addressLine2 || details.landmark || errors.addressLine2 || errors.landmark);
   const phoneRef = useRef<TextInputInstance>(null);
@@ -66,6 +69,7 @@ export function AddressForm({ details, errors, onChange, onBlur, compact = false
       </SectionCard>
 
       <SectionCard title="Delivery address">
+        <MapPinField details={details} onChange={onPinChange} />
         <FormField
           ref={line1Ref}
           label="Address Line 1"

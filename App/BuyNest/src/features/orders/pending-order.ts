@@ -63,6 +63,8 @@ export function fingerprintSubmission(submission: OrderSubmission): string {
       submission.address.pincode,
       ...(submission.address.state ? [`state:${submission.address.state}`] : []),
       ...(submission.address.deliveryInstructions ? [`note:${submission.address.deliveryInstructions}`] : []),
+      ...(submission.address.latitude !== undefined ? [`pin:${submission.address.latitude},${submission.address.longitude}`] : []),
+      ...(submission.address.pinPincode ? [`pin-pincode:${submission.address.pinPincode}`] : []),
     ],
     deliveryAreaId: submission.deliveryAreaId ?? null,
     items: submission.items
@@ -130,6 +132,10 @@ function isPendingAttempt(value: unknown): value is PendingOrderAttempt {
     isText(address.pincode) &&
     (address.state === undefined || isText(address.state)) &&
     (address.deliveryInstructions === undefined || isText(address.deliveryInstructions)) &&
+    // The map pin (from Phase C2): both or neither, and the pincode only with a pin.
+    (address.latitude === undefined) === (address.longitude === undefined) &&
+    (address.latitude === undefined || (typeof address.latitude === 'number' && typeof address.longitude === 'number')) &&
+    (address.pinPincode === undefined || (isText(address.pinPincode) && address.latitude !== undefined)) &&
     // Saved by older versions with an area; newer ones leave it out.
     (request.deliveryAreaId === undefined || isText(request.deliveryAreaId)) &&
     request.paymentMethod === 'COD' &&

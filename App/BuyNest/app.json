@@ -37,6 +37,14 @@
       ],
       "expo-video",
       "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "DoorKart uses your location only when you tap Use my location, to put your delivery pin on the map.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
       "@react-native-google-signin/google-signin",
       [
         "expo-notifications",

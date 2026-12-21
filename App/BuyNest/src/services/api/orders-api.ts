@@ -47,6 +47,10 @@ export type CreateOrderRequest = {
     pincode: string;
     state?: string;
     deliveryInstructions?: string;
+    /** The map pin, both or neither, and the pincode the phone read for it when it could. */
+    latitude?: number;
+    longitude?: number;
+    pinPincode?: string;
   };
   /** Only from older app versions, which picked an area. The server now finds it from the address. */
   deliveryAreaId?: string;
