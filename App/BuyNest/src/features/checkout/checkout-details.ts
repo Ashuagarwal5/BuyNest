@@ -4,7 +4,13 @@
  * Where the customer put the pin on the map: optional, and customer-given. `pincode` is the one the phone read for
  * that spot, when it could (null otherwise): only used to warn when it differs from the typed pincode.
  */
-export type MapPin = { latitude: number; longitude: number; pincode: string | null };
+export type MapPin = {
+  latitude: number;
+  longitude: number;
+  pincode: string | null;
+  /** The spot in words, as the phone described it ("Ajmer Road, Sambhar"): shown on the pinned card only. */
+  label?: string | null;
+};
 
 export type CheckoutDetails = {
   fullName: string;
@@ -108,10 +114,16 @@ export const roundCoordinate = (value: number) => Math.round(value * 1e6) / 1e6;
 /** A saved pin, or null when there is none or it is not a valid point (older saves have none). */
 export function parseMapPin(value: unknown): MapPin | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { latitude, longitude, pincode } = value as Record<string, unknown>;
+  const { latitude, longitude, pincode, label } = value as Record<string, unknown>;
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
-  return { latitude, longitude, pincode: typeof pincode === 'string' && PINCODE_PATTERN.test(pincode) ? pincode : null };
+  return {
+    latitude,
+    longitude,
+    pincode: typeof pincode === 'string' && PINCODE_PATTERN.test(pincode) ? pincode : null,
+    // Only pins placed since the label existed have one.
+    ...(typeof label === 'string' && label.trim() !== '' ? { label: label.trim().slice(0, 200) } : {}),
+  };
 }
 
 /** The pincode the phone read from the pin, when it differs from the typed one (null when they agree or it is unknown). */

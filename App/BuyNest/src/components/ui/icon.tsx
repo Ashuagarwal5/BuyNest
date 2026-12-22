@@ -24,6 +24,8 @@ const ICONS = {
   bell: symbol('bell.fill', 'notifications'),
   search: symbol('magnifyingglass', 'search'),
   location: symbol('mappin.and.ellipse', 'location_on'),
+  myLocation: symbol('location.fill', 'my_location'),
+  map: symbol('map.fill', 'map'),
   add: symbol('plus', 'add'),
   remove: symbol('minus', 'remove'),
   delete: symbol('trash', 'delete'),
