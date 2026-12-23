@@ -12,6 +12,7 @@ import { StatusNotices } from '@/components/ui/status-notices';
 import { ValueRow } from '@/components/ui/value-row';
 import { Strings } from '@/constants/strings';
 import { Spacing } from '@/constants/theme';
+import { useOperations } from '@/features/operations/operations-context';
 import { useRiderSession, useSession } from '@/features/session/session-context';
 import { ShopButtons } from '@/features/shop/shop-buttons';
 import { useThemePreference } from '@/features/theme/theme-context';
@@ -28,10 +29,11 @@ export function MeScreen() {
   const session = useRiderSession();
   const { signOut } = useSession();
   const { preference, setPreference } = useThemePreference();
+  const { operations } = useOperations();
   if (!session) return null;
 
   const confirmSignOut = () =>
-    Alert.alert(Strings.me.signOutTitle, Strings.me.signOutMessage, [
+    Alert.alert(Strings.me.signOutTitle, operations.length > 0 ? Strings.me.signOutPending(operations.length) : Strings.me.signOutMessage, [
       { text: Strings.common.cancel, style: 'cancel' },
       {
         text: Strings.me.signOut,
@@ -58,6 +60,12 @@ export function MeScreen() {
           variant="secondary"
           icon={<Icon name="history" size={20} color="primary" />}
           onPress={() => router.push('/history')}
+        />
+        <PrimaryButton
+          title={Strings.me.updates(operations.length)}
+          variant="secondary"
+          icon={<Icon name="clock" size={20} color="primary" />}
+          onPress={() => router.push('/updates')}
         />
         <SectionCard title={Strings.me.shop}>
           <ShopButtons withWhatsApp />

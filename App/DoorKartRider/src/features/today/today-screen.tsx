@@ -11,6 +11,10 @@ import { Screen } from '@/components/ui/screen';
 import { StatusNotices } from '@/components/ui/status-notices';
 import { Strings } from '@/constants/strings';
 import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
+import { pendingFor } from '@/features/operations/operation-model';
+import { useOperations } from '@/features/operations/operations-context';
+import { hidesMoney } from '@/features/operations/pending-text';
+import { UpdatesBanner } from '@/features/operations/updates-banner';
 import { DeliveryCard, PickupCard } from '@/features/today/task-card';
 import { useToday } from '@/features/today/today-context';
 import { cashTotals, groupToday, type TodayGroups } from '@/features/today/today-model';
@@ -55,14 +59,15 @@ function TodayList({ today }: { today: Today }) {
   const data = useToday();
   const refreshControl = useRefreshControl(data);
   const now = useNow();
+  const { operations } = useOperations();
 
   return (
     <SectionList
       sections={toSections(groupToday(today, now))}
       keyExtractor={(row) => `${row.kind}:${row.task.id}`}
       renderItem={({ item }) => item.kind === 'delivery'
-        ? <DeliveryCard delivery={item.task} onPress={() => router.push({ pathname: '/delivery/[id]', params: { id: item.task.id } })} />
-        : <PickupCard pickup={item.task} now={now} onPress={() => router.push({ pathname: '/pickup/[id]', params: { id: item.task.id } })} />}
+        ? <DeliveryCard delivery={item.task} pending={pendingFor(operations, item.task.id)} onPress={() => router.push({ pathname: '/delivery/[id]', params: { id: item.task.id } })} />
+        : <PickupCard pickup={item.task} pending={pendingFor(operations, item.task.id)} now={now} onPress={() => router.push({ pathname: '/pickup/[id]', params: { id: item.task.id } })} />}
       renderSectionHeader={({ section }) => (
         <View style={styles.sectionHeader}>
           <AppText variant="heading" accessibilityRole="header">{`${section.title} (${section.data.length})`}</AppText>
@@ -72,6 +77,7 @@ function TodayList({ today }: { today: Today }) {
       ListHeaderComponent={
         <View style={styles.header}>
           <StatusNotices data={data} />
+          <UpdatesBanner />
           <CashFigures today={today} />
         </View>
       }
@@ -92,7 +98,8 @@ function TodayList({ today }: { today: Today }) {
 const Separator = () => <View style={styles.separator} />;
 
 function CashFigures({ today }: { today: Today }) {
-  const { toCollectPaise, toHandBackPaise } = cashTotals(today);
+  const { operations } = useOperations();
+  const { toCollectPaise, toHandBackPaise } = cashTotals(today, (taskId) => hidesMoney(pendingFor(operations, taskId)));
   return (
     <View style={styles.figures}>
       <Figure label={Strings.today.cashWithYou} value={formatCurrency(today.cashInHandPaise)} />

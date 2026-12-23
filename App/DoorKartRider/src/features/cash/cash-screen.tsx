@@ -14,7 +14,9 @@ import { SectionCard } from '@/components/ui/section-card';
 import { StatusNotices } from '@/components/ui/status-notices';
 import { Strings } from '@/constants/strings';
 import { Radius, Spacing } from '@/constants/theme';
+
 import { CashSummaryCard } from '@/features/cash/cash-summary-card';
+import { UpdatesBanner } from '@/features/operations/updates-banner';
 import { useNow } from '@/hooks/use-now';
 import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
 import { useRiderData } from '@/hooks/use-rider-data';
@@ -72,6 +74,7 @@ export function CashScreen() {
           <View style={styles.header}>
             <StatusNotices data={cash} />
             <Balance paise={cash.data.inHandPaise} />
+            <UpdatesBanner />
             {cash.data.summary ? <CashSummaryCard title={Strings.cash.todaySummary} cash={cash.data.summary} /> : null}
             <AppText variant="heading" accessibilityRole="header">{Strings.cash.entries}</AppText>
             <ChoiceRow

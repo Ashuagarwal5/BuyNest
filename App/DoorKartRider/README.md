@@ -1,10 +1,31 @@
 # DoorKart Rider
 
-The app for DoorKart's delivery staff: today's deliveries and pickups, the cash they hold, and what they have done.
+The app for DoorKart's delivery staff: today's deliveries and pickups, recording each one (Start, Delivered, Couldn't
+deliver, Picked up, Couldn't pick up), the cash they hold, and what they have done.
 Android, Expo SDK 58. It talks only to the rider API (`/api/v1/rider`, see `Backend/docs/rider-app.md`).
 
-**Today it only shows.** Riders still record deliveries and pickups in My day (the admin panel) until the app's
-actions are built (rider plan, Phase 3).
+With a server older than `api.version` 3 it only shows work, and points the rider to My day (the admin panel).
+
+## Unfinished updates
+
+What a rider records is an "update" (`src/features/operations`). Its rules:
+
+- **Saved first, then sent.** If the phone cannot save it, nothing is sent.
+- **Repeats are identical:** the same request key, attempt key and body, built from the saved record alone. The server
+  recognises them, so cash is never recorded twice.
+- **No answer is not a no.** The update waits as "Waiting for confirmation". The app repeats it after about 2 s, 10 s,
+  30 s, 2 min and 5 min while it is open and online, and checks once when the signal returns or the app is opened.
+- **Money is never asked for twice:** while an update with cash is unfinished, its task says "Do not collect again".
+- **Without signal** an update can be saved as not sent. Only the rider sends it, after the app has checked that the
+  task is unchanged.
+- **Refused with cash** ("Needs the shop"): "Send to the shop" puts it in the admin panel. It leaves the phone only when
+  the shop closes it, or when the server says it was recorded after all.
+- **Each update belongs to one rider.** Signing out keeps it; another rider on the phone sees only a number.
+- **At most 20 per rider,** and none is removed to make room. Time removes only a reminder without cash that was never
+  sent, after 7 days.
+- **If the phone's storage cannot be read,** nothing new can be recorded in the app and nothing is deleted.
+
+Uninstalling the app, or clearing its data, deletes unfinished updates. Finish them first.
 
 ## Run it on a phone (Expo Go)
 
@@ -14,20 +35,24 @@ actions are built (rider plan, Phase 3).
 4. Scan the QR code with Expo Go. Restart Expo after changing `.env.local`.
 
 Checks: `npm run typecheck` and `npm run lint`. The plain logic is tested by the backend's suite
-(`Backend/tests/rider-app-logic.test.ts`, `rider-app-errors.test.ts`, `rider-api-compat.test.ts`), so those files use
-relative imports only and never import React Native or a package:
+(`Backend/tests/rider-app-*.test.ts`, `rider-api-compat.test.ts`), so those files use relative imports only and never
+import React Native or a package:
 `rider-errors.ts`, `parse.ts`, `rider-parse.ts`, `request-lifecycle.ts`, `today-model.ts`, `expiry.ts`, `api-version.ts`,
-`strings.ts`, `types/rider.ts`, `money.ts`, `date.ts`, `links.ts`.
+`strings.ts`, `types/rider.ts`, `money.ts`, `date.ts`, `links.ts`, `request-id.ts`, `record-model.ts`, and in
+`features/operations`: `operation-model.ts`, `operation-store-protocol.ts`, `operation-sender.ts`, `applied-tasks.ts`,
+`pending-text.ts`.
 
 ## What is kept on the phone
 
 | Where | What |
 |---|---|
 | Secure store | The sign-in: token, when it ends, the rider's own name and email |
+| Secure store | Unfinished updates: request and attempt key, task, order or return number, amount, reason, receipt number, note; no customer names, phones or addresses |
 | AsyncStorage | The theme, and the last email that signed in |
 | Memory only | The list, customer names, phones, addresses, pins, notes, cash records and history |
 
-Signing out, or a sign-in the server has ended, takes down every signed-in screen and the data with it. Nothing about a
+Signing out, or a sign-in the server has ended, takes down every signed-in screen and the data with it. Unfinished
+updates stay, under the rider's id. Nothing about a
 request or an answer is logged.
 
 ## Copied from the customer app (`App/BuyNest`)

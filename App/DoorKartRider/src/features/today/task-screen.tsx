@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
-import { Notice } from '@/components/ui/notice';
 import { RefreshableScroll } from '@/components/ui/refreshable';
 import { Screen } from '@/components/ui/screen';
 import { StatusNotices } from '@/components/ui/status-notices';
@@ -49,7 +48,6 @@ export function TaskScreen<T>({ find, children }: TaskScreenProps<T>) {
       <RefreshableScroll data={today}>
         <StatusNotices data={today} />
         {children(task)}
-        <Notice tone="info">{Strings.notices.useMyDay}</Notice>
         <ShopButtons />
       </RefreshableScroll>
     </Screen>

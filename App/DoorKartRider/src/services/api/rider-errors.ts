@@ -45,7 +45,9 @@ export type ClientErrorCode =
   | 'UNKNOWN_ERROR'
   | 'CONFIGURATION_ERROR'
   | 'STORAGE_ERROR'
-  | 'SIGN_OUT_FAILED';
+  | 'SIGN_OUT_FAILED'
+  /** Someone else is signed in now, so nothing was sent for the earlier rider. */
+  | 'OTHER_RIDER';
 
 const CLIENT_CATEGORY: Record<ClientErrorCode, ErrorCategory> = {
   NETWORK_ERROR: 'OUTCOME_UNKNOWN',
@@ -56,6 +58,7 @@ const CLIENT_CATEGORY: Record<ClientErrorCode, ErrorCategory> = {
   CONFIGURATION_ERROR: 'DEVICE',
   STORAGE_ERROR: 'DEVICE',
   SIGN_OUT_FAILED: 'DEVICE',
+  OTHER_RIDER: 'DEVICE',
 };
 
 /** Every code the rider endpoints can answer with (Backend/src/lib/errors.ts), except 5xx ones: those are unknown. */
@@ -118,6 +121,7 @@ const CLIENT_MESSAGE: Record<ClientErrorCode, string> = {
   CONFIGURATION_ERROR: Strings.errors.configuration,
   STORAGE_ERROR: Strings.errors.storage,
   SIGN_OUT_FAILED: Strings.errors.signOutFailed,
+  OTHER_RIDER: Strings.errors.unknown,
 };
 
 const CATEGORY_MESSAGE: Record<ErrorCategory, string> = {

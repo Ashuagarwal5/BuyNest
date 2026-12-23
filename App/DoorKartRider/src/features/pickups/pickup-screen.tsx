@@ -7,6 +7,10 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Strings } from '@/constants/strings';
 import { ItemsCard } from '@/features/deliveries/items-card';
 import { PlaceCard } from '@/features/deliveries/place-card';
+import { pendingFor } from '@/features/operations/operation-model';
+import { useOperations } from '@/features/operations/operations-context';
+import { hidesMoney, pendingText } from '@/features/operations/pending-text';
+import { TaskActions } from '@/features/record/task-actions';
 import { TaskScreen } from '@/features/today/task-screen';
 import { isOverdue, pickupDay } from '@/features/today/today-model';
 import { useNow } from '@/hooks/use-now';
@@ -25,6 +29,8 @@ export function PickupScreen() {
 
 function PickupDetails({ pickup }: { pickup: Pickup }) {
   const now = useNow();
+  const { operations } = useOperations();
+  const pending = pendingFor(operations, pickup.id);
   const day = pickupDay(pickup);
   return (
     <>
@@ -39,12 +45,15 @@ function PickupDetails({ pickup }: { pickup: Pickup }) {
       <PlaceCard place={pickup.order} />
       <ItemsCard title={Strings.pickup.items} items={pickup.items} />
       <SectionCard title={Strings.pickup.refund}>
-        {pickup.refundAtDoorPaise > 0 ? (
+        {pending && hidesMoney(pending) ? (
+          <AppText variant="bodyStrong">{pendingText(pending)}</AppText>
+        ) : pickup.refundAtDoorPaise > 0 ? (
           <AppText variant="heading" color="accentStrong">{Strings.pickup.refundDue(formatCurrency(pickup.refundAtDoorPaise))}</AppText>
         ) : (
           <AppText>{pickup.kind === 'RETURN_ONLY' ? Strings.pickup.returnOnly : Strings.pickup.noRefund}</AppText>
         )}
       </SectionCard>
+      <TaskActions pickup={pickup} />
     </>
   );
 }

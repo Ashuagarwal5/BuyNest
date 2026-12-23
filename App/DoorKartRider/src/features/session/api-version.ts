@@ -1,8 +1,9 @@
 /**
- * What the server supports, from `api.version` in the sign-in answers. Version 2 has the request and attempt keys
- * every action needs. Compared as a minimum, so a later version of the app can ask for more.
+ * What the server supports, from `api.version` in the sign-in answers. Version 3 has what every action relies on: the
+ * request and attempt keys (from version 2), and "Send to the shop" for one the server refuses. Compared as a minimum,
+ * so a later version of the app can ask for more.
  */
-export const MIN_ACTION_API_VERSION = 2;
+export const MIN_ACTION_API_VERSION = 3;
 
 /** Servers from before the version field existed send nothing: version 1. */
 export function apiVersionOf(api: unknown): number {

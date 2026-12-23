@@ -1,15 +1,15 @@
 import { useEffect, useEffectEvent } from 'react';
 import { AppState } from 'react-native';
 
-/** Runs `refresh` when the rider returns to the app, and every `intervalMs` while the app is on screen. */
-export function useForegroundRefresh(refresh: () => void, intervalMs: number) {
+/** Runs `refresh` when the rider returns to the app, and every `intervalMs` (if any) while the app is on screen. */
+export function useForegroundRefresh(refresh: () => void, intervalMs: number | null) {
   const run = useEffectEvent(refresh);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     const start = () => {
       clearInterval(timer);
-      timer = setInterval(() => run(), intervalMs);
+      if (intervalMs !== null) timer = setInterval(() => run(), intervalMs);
     };
     // Android reports 'active' again after the notification shade or a phone call; only a real return refreshes.
     let wasInBackground = false;

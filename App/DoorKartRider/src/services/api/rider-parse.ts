@@ -3,6 +3,8 @@
  * counts as "none" or "no", so the app also works with a server from before it.
  * Relative imports only: the backend's tests run these against the real answers.
  */
+import type { LookupAnswer } from '../../features/operations/operation-model';
+import type { ActionAnswer, ReportAnswer } from '../../features/operations/operation-sender';
 import { apiVersionOf } from '../../features/session/api-version';
 import {
   type CashSummary, DELIVERY_STATUSES, type Delivery, type History, type HistoryEvent, type LedgerEntry, type Page, type Pickup,
@@ -161,6 +163,38 @@ export function parseHistory(data: unknown): History {
   const dto = asObject(data);
   return { cash: parseCashSummary(dto.cash), events: parsePage(dto.events, parseHistoryEvent) };
 }
+
+/** An action's answer: what the task and the rider's cash look like now, for refreshing them. */
+export function parseActionAnswer(data: unknown): ActionAnswer {
+  const dto = asObject(data);
+  asOneOf(dto.result, ['APPLIED', 'REPLAYED']);
+  return {
+    attemptKey: asNullableString(dto.attemptKey),
+    orderStatus: dto.order === null || dto.order === undefined ? null : asString(asObject(dto.order).orderStatus),
+    cashInHandPaise: asInteger(dto.cashInHandPaise),
+  };
+}
+
+export function parseLookup(data: unknown): LookupAnswer {
+  const dto = asObject(data);
+  const applied = dto.applied === null ? null : asObject(dto.applied);
+  const report = dto.report === null ? null : asObject(dto.report);
+  const settlement = dto.settlement === null ? null : asObject(dto.settlement);
+  return {
+    applied: applied && { action: asString(applied.action), taskId: asString(applied.taskId) },
+    report: report && { reportedAt: asIsoTime(report.reportedAt) },
+    settlement: settlement && {
+      action: asString(settlement.action),
+      taskId: asString(settlement.taskId),
+      resolution: asString(settlement.resolution),
+      recordedAmountPaise: asNullableInteger(settlement.recordedAmountPaise),
+      settledByName: asString(settlement.settledByName),
+      settledAt: asIsoTime(settlement.settledAt),
+    },
+  };
+}
+
+export const parseReport = (data: unknown): ReportAnswer => ({ ...parseLookup(data), result: asString(asObject(data).result) });
 
 export function parseShop(data: unknown): ShopContact {
   const dto = asObject(data);

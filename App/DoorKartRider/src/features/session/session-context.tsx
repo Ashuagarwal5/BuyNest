@@ -18,8 +18,11 @@ type SessionContextValue = {
   signIn: (email: string, password: string) => Promise<void>;
   /** Rejects only when the sign-in is still usable afterwards: not removed here, and not ended on the server. */
   signOut: () => Promise<void>;
-  /** Runs a request with the rider's token. An answer that ends the sign-in signs out at once. */
-  authorized: <T>(request: (token: string) => Promise<T>) => Promise<T>;
+  /**
+   * Runs a request with the rider's token. An answer that ends the sign-in signs out at once. `riderId` is whose
+   * token it is: work that belongs to one rider checks it, because someone else may have signed in meanwhile.
+   */
+  authorized: <T>(request: (token: string, riderId: string) => Promise<T>) => Promise<T>;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -55,12 +58,12 @@ export function SessionProvider({ children }: PropsWithChildren) {
     await write(clearSession);
   }, [commit, latest, write]);
 
-  const authorized = useCallback(async <T,>(request: (token: string) => Promise<T>): Promise<T> => {
+  const authorized = useCallback(async <T,>(request: (token: string, riderId: string) => Promise<T>): Promise<T> => {
     const now = latest();
     if (now.status !== 'signedIn') throw new ApiError('UNAUTHENTICATED', { status: 401 });
-    const { token } = now.session;
+    const { token, rider } = now.session;
     try {
-      return await request(token);
+      return await request(token, rider.id);
     } catch (error) {
       const apiError = toApiError(error);
       if (apiError.endsSession) await endSession(token, apiError);

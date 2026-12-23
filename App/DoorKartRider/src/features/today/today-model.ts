@@ -38,11 +38,14 @@ export function groupToday(today: Today, now: number): TodayGroups {
   return groups;
 }
 
-/** Cash still to collect and to hand back over the whole list, the same figures as My day. */
-export function cashTotals(today: Today): { toCollectPaise: number; toHandBackPaise: number } {
+/**
+ * Cash still to collect and to hand back over the whole list, the same figures as My day. `isDone` leaves out tasks
+ * whose cash already changed hands in an update that is not confirmed yet.
+ */
+export function cashTotals(today: Today, isDone: (taskId: string) => boolean = () => false): { toCollectPaise: number; toHandBackPaise: number } {
   return {
-    toCollectPaise: today.deliveries.reduce((sum, delivery) => sum + delivery.amountDuePaise, 0),
-    toHandBackPaise: today.pickups.reduce((sum, pickup) => sum + pickup.refundAtDoorPaise, 0),
+    toCollectPaise: today.deliveries.reduce((sum, delivery) => (isDone(delivery.id) ? sum : sum + delivery.amountDuePaise), 0),
+    toHandBackPaise: today.pickups.reduce((sum, pickup) => (isDone(pickup.id) ? sum : sum + pickup.refundAtDoorPaise), 0),
   };
 }
 

@@ -23,7 +23,7 @@ export function useRefreshControl(data: ApiData<unknown>, onRefresh: () => void 
 export function RefreshableScroll({ data, onRefresh, children }: PropsWithChildren<{ data: ApiData<unknown>; onRefresh?: () => void }>) {
   const refreshControl = useRefreshControl(data, onRefresh);
   return (
-    <ScrollView contentContainerStyle={styles.content} refreshControl={refreshControl}>
+    <ScrollView contentContainerStyle={styles.content} refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );

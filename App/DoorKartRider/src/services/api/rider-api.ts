@@ -1,6 +1,6 @@
 import { apiRequest } from '@/services/api/client';
 import {
-  parseCash, parseHistory, parseLedger, parseMe, parseShop, parseSignIn, parseToday,
+  parseActionAnswer, parseCash, parseHistory, parseLedger, parseLookup, parseMe, parseReport, parseShop, parseSignIn, parseToday,
 } from '@/services/api/rider-parse';
 
 /** A signed-in read: the token, and a way to cancel. */
@@ -31,6 +31,18 @@ export function fetchHistory({ token, signal }: Read, { page, day }: { page: num
   const query = new URLSearchParams({ from: day, to: day, page: String(page), limit: String(PAGE_SIZE) });
   return apiRequest(`/rider/history?${query.toString()}`, { token, signal, parse: parseHistory });
 }
+
+/** One of the five actions, exactly as its saved record says (features/operations/operation-model.ts). */
+export const sendAction = (token: string, { path, body }: { path: string; body: Record<string, unknown> }) =>
+  apiRequest(path, { method: 'POST', body, token, parse: parseActionAnswer });
+
+/** Whether one of the rider's own updates was recorded, sent to the shop or closed. Changes nothing. */
+export const lookupOperation = (token: string, requestId: string) =>
+  apiRequest(`/rider/operations/${encodeURIComponent(requestId)}`, { token, parse: parseLookup });
+
+/** "Send to the shop": a cash update the server refused. */
+export const sendReport = (token: string, body: Record<string, unknown>) =>
+  apiRequest('/rider/reports', { method: 'POST', body, token, parse: parseReport });
 
 /** The shop's public contact details; no sign-in needed. */
 export const fetchShopContact = (signal?: AbortSignal) => apiRequest('/shop', { signal, parse: parseShop });

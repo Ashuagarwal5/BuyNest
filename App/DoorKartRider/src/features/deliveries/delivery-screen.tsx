@@ -10,6 +10,10 @@ import { Strings } from '@/constants/strings';
 import { Spacing } from '@/constants/theme';
 import { ItemsCard } from '@/features/deliveries/items-card';
 import { PlaceCard } from '@/features/deliveries/place-card';
+import { pendingFor } from '@/features/operations/operation-model';
+import { useOperations } from '@/features/operations/operations-context';
+import { hidesMoney, pendingText } from '@/features/operations/pending-text';
+import { TaskActions } from '@/features/record/task-actions';
 import { TaskScreen } from '@/features/today/task-screen';
 import { showsCashWarning } from '@/features/today/today-model';
 import type { Delivery } from '@/types/rider';
@@ -25,13 +29,16 @@ export function DeliveryScreen() {
 }
 
 function DeliveryDetails({ delivery }: { delivery: Delivery }) {
+  const { operations } = useOperations();
+  const pending = pendingFor(operations, delivery.id);
+  const isMoneyHidden = hidesMoney(pending);
   return (
     <>
       <View style={styles.title}>
         <AppText variant="heading" selectable>{delivery.orderNumber}</AppText>
         <StatusBadge label={Strings.status[delivery.orderStatus]} color={delivery.orderStatus === 'OUT_FOR_DELIVERY' ? 'success' : 'primary'} />
       </View>
-      {showsCashWarning(delivery) ? <Notice tone="danger">{Strings.notices.cashRisk}</Notice> : null}
+      {showsCashWarning(delivery) && !isMoneyHidden ? <Notice tone="danger">{Strings.notices.cashRisk}</Notice> : null}
       <PlaceCard place={delivery} />
       <ItemsCard title={Strings.delivery.items} items={delivery.items} />
       <SectionCard title={Strings.delivery.money}>
@@ -39,7 +46,9 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
           <ValueRow label={Strings.delivery.total} value={formatCurrency(delivery.totalPaise)} />
           <ValueRow label={Strings.delivery.paid} value={formatCurrency(delivery.totalPaise - delivery.amountDuePaise)} />
         </View>
-        {delivery.amountDuePaise > 0 ? (
+        {pending && isMoneyHidden ? (
+          <AppText variant="bodyStrong">{pendingText(pending)}</AppText>
+        ) : delivery.amountDuePaise > 0 ? (
           <View accessible>
             <AppText color="textSecondary">{Strings.delivery.due}</AppText>
             <AppText variant="display" color="primary">{formatCurrency(delivery.amountDuePaise)}</AppText>
@@ -48,6 +57,7 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
           <AppText variant="bodyStrong" color="success">{Strings.delivery.nothingDue}</AppText>
         )}
       </SectionCard>
+      <TaskActions delivery={delivery} />
     </>
   );
 }

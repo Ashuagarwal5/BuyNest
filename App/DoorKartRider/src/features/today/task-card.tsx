@@ -6,6 +6,8 @@ import { Icon } from '@/components/ui/icon';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Strings } from '@/constants/strings';
 import { Radius, Shadows, Spacing, type ThemeColor } from '@/constants/theme';
+import type { Operation } from '@/features/operations/operation-model';
+import { hidesMoney, pendingText } from '@/features/operations/pending-text';
 import { isOverdue, pickupDay, showsCashWarning, showsPinWarning } from '@/features/today/today-model';
 import { useTheme } from '@/hooks/use-theme';
 import type { Delivery, Pickup, TaskPlace } from '@/types/rider';
@@ -22,14 +24,17 @@ function placeMarks(place: TaskPlace): Mark[] {
   ];
 }
 
-export function DeliveryCard({ delivery, onPress }: { delivery: Delivery; onPress: () => void }) {
+/** `pending` is an unfinished update for this task: it is shown, and money it covers is not asked for again. */
+export function DeliveryCard({ delivery, pending, onPress }: { delivery: Delivery; pending?: Operation; onPress: () => void }) {
+  const isMoneyHidden = hidesMoney(pending);
   const marks = [
-    ...(showsCashWarning(delivery) ? [{ label: Strings.today.cashRisk, color: 'danger' as const }] : []),
+    ...(showsCashWarning(delivery) && !isMoneyHidden ? [{ label: Strings.today.cashRisk, color: 'danger' as const }] : []),
     ...placeMarks(delivery),
   ];
   return (
     <TaskCard reference={delivery.orderNumber} place={delivery} marks={marks} onPress={onPress}>
-      {delivery.amountDuePaise > 0 ? (
+      {pending ? <AppText variant="bodyStrong" color="accentStrong">{pendingText(pending)}</AppText> : null}
+      {isMoneyHidden ? null : delivery.amountDuePaise > 0 ? (
         <AppText variant="heading" color="primary">{Strings.today.collect(formatCurrency(delivery.amountDuePaise))}</AppText>
       ) : (
         <AppText variant="bodyStrong" color="success">{Strings.today.paid}</AppText>
@@ -38,7 +43,7 @@ export function DeliveryCard({ delivery, onPress }: { delivery: Delivery; onPres
   );
 }
 
-export function PickupCard({ pickup, now, onPress }: { pickup: Pickup; now: number; onPress: () => void }) {
+export function PickupCard({ pickup, pending, now, onPress }: { pickup: Pickup; pending?: Operation; now: number; onPress: () => void }) {
   const day = pickupDay(pickup);
   const marks = [
     ...(isOverdue(pickup, now) ? [{ label: Strings.today.overdue, color: 'danger' as const }] : []),
@@ -49,9 +54,12 @@ export function PickupCard({ pickup, now, onPress }: { pickup: Pickup; now: numb
       {day ? (
         <AppText variant="caption" color="textSecondary">{[formatDay(day), pickup.slot].filter(Boolean).join(' · ')}</AppText>
       ) : null}
-      <AppText variant="bodyStrong" color={pickup.refundAtDoorPaise > 0 ? 'accentStrong' : 'textSecondary'}>
-        {pickup.refundAtDoorPaise > 0 ? Strings.today.handBack(formatCurrency(pickup.refundAtDoorPaise)) : Strings.today.noRefundAtDoor}
-      </AppText>
+      {pending ? <AppText variant="bodyStrong" color="accentStrong">{pendingText(pending)}</AppText> : null}
+      {hidesMoney(pending) ? null : (
+        <AppText variant="bodyStrong" color={pickup.refundAtDoorPaise > 0 ? 'accentStrong' : 'textSecondary'}>
+          {pickup.refundAtDoorPaise > 0 ? Strings.today.handBack(formatCurrency(pickup.refundAtDoorPaise)) : Strings.today.noRefundAtDoor}
+        </AppText>
+      )}
     </TaskCard>
   );
 }
