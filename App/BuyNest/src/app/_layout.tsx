@@ -8,6 +8,7 @@ import { UpdateRequiredOverlay } from '@/features/app-update/update-required-ove
 import { CartProvider } from '@/features/cart/cart-context';
 import { NotificationsProvider } from '@/features/notifications/notifications-context';
 import { OrdersProvider } from '@/features/orders/order-context';
+import { StockAlertsProvider } from '@/features/stock-alerts/stock-alerts-context';
 import { ThemePreferenceProvider } from '@/features/theme/theme-context';
 import { WishlistProvider } from '@/features/wishlist/wishlist-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -51,6 +52,7 @@ function AppNavigator() {
       <CartProvider>
         <OrdersProvider>
           <WishlistProvider>
+            <StockAlertsProvider>
             <AddressesProvider>
               <ThemeProvider value={navigationTheme}>
                 <Stack
@@ -80,6 +82,7 @@ function AppNavigator() {
                   <Stack.Screen name="edit-profile" options={{ title: 'Edit profile' }} />
                   <Stack.Screen name="account-settings" options={{ title: 'Account settings' }} />
                   <Stack.Screen name="wishlist" options={{ title: 'My Wishlist' }} />
+                  <Stack.Screen name="stock-alerts" options={{ title: 'Waiting for stock' }} />
                   <Stack.Screen name="my-reviews" options={{ title: 'My reviews' }} />
                   <Stack.Screen name="review/[productId]" options={{ title: 'Your review' }} />
                   <Stack.Screen name="addresses" options={{ title: 'Saved Addresses' }} />
@@ -93,6 +96,7 @@ function AppNavigator() {
                 <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
               </ThemeProvider>
             </AddressesProvider>
+            </StockAlertsProvider>
           </WishlistProvider>
         </OrdersProvider>
       </CartProvider>

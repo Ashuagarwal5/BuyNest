@@ -57,6 +57,13 @@ function parsePolicy(value: unknown): ProductPolicy | undefined {
   };
 }
 
+/** Nothing from an older server, and none for a product nobody has reviewed. */
+function parseRating(value: unknown): Product['rating'] {
+  if (value === null || value === undefined) return undefined;
+  const { average, count } = asObject(value);
+  return typeof average === 'number' && average >= 1 && average <= 5 && typeof count === 'number' && count > 0 ? { average, count } : undefined;
+}
+
 /** Converts the API's product shape into the app's, so screens do not depend on API field names. */
 function parseProduct(value: unknown): Product {
   const dto = asObject(value);
@@ -90,6 +97,7 @@ function parseProduct(value: unknown): Product {
     policy: parsePolicy(dto.policy),
     isFeatured: asBoolean(dto.isFeatured),
     isNew: asBoolean(dto.isNew),
+    rating: parseRating(dto.rating),
   };
 }
 
@@ -176,10 +184,18 @@ export function fetchProductPage(filter: ProductFilter, page: number, signal?: A
   });
 }
 
-/** Exactly these products (at most 50), as they are now. Unknown or unavailable ids are left out. */
-export function fetchProductsByIds(ids: string[], signal?: AbortSignal): Promise<Product[]> {
+/** Exactly these products, as they are now. Unknown or unavailable ids are left out. */
+export async function fetchProductsByIds(ids: string[], signal?: AbortSignal): Promise<Product[]> {
   if (ids.length === 0) {
-    return Promise.resolve([]);
+    return [];
+  }
+  // The server looks up one page at a time.
+  if (ids.length > MAX_PAGE_SIZE) {
+    const [first, rest] = await Promise.all([
+      fetchProductsByIds(ids.slice(0, MAX_PAGE_SIZE), signal),
+      fetchProductsByIds(ids.slice(MAX_PAGE_SIZE), signal),
+    ]);
+    return [...first, ...rest];
   }
   const query = new URLSearchParams({ ids: ids.join(','), limit: String(MAX_PAGE_SIZE) });
   return apiRequest(`/products?${query.toString()}`, {
@@ -222,6 +238,8 @@ export type ShopInfo = {
   termsUrl: string | null;
   /** Where the shop is, when the admin set it: the map pin picker opens there. */
   location: { latitude: number; longitude: number } | null;
+  /** Whether customers can ask for a message when a sold-out product is back. */
+  stockAlerts: boolean;
 };
 
 function parseLocation(value: unknown): ShopInfo['location'] {
@@ -245,6 +263,7 @@ export function fetchShopInfo(signal?: AbortSignal): Promise<ShopInfo> {
         termsUrl: asNullableString(dto.termsUrl),
         // Older servers send none.
         location: parseLocation(dto.location),
+        stockAlerts: dto.stockAlerts === true,
       };
     },
   });

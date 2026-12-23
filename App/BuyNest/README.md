@@ -39,7 +39,7 @@ src/types/               Shared TypeScript types
 ```
 
 Features: account, addresses, auth, cart, catalog, checkout, help, home, notifications,
-orders, reviews, search, wishlist.
+orders, reviews, search, stock-alerts, wishlist.
 
 ## Conventions
 

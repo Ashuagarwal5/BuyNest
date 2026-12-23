@@ -3,7 +3,7 @@ import { Alert, Pressable, type StyleProp, StyleSheet, type ViewStyle } from 're
 import { AppText } from '@/components/ui/app-text';
 import { MinTouchTarget, Radius } from '@/constants/theme';
 import { useWishlist } from '@/features/wishlist/wishlist-context';
-import { MAX_WISHLIST_ITEMS } from '@/features/wishlist/wishlist-storage';
+import { MAX_WISHLIST_ITEMS } from '@/features/wishlist/wishlist-sync';
 import { useTheme } from '@/hooks/use-theme';
 
 type WishlistButtonProps = {

@@ -8,10 +8,12 @@ import type { OrderTotals } from '@/utils/pricing';
 
 type PriceSummaryProps = {
   totals: OrderTotals;
+  /** The coupon the discount comes from, if any. */
+  couponCode?: string | null;
 };
 
 /** Subtotal, delivery, discount and grand total; used at checkout and on placed orders. */
-export function PriceSummary({ totals }: PriceSummaryProps) {
+export function PriceSummary({ totals, couponCode }: PriceSummaryProps) {
   const theme = useTheme();
 
   return (
@@ -28,7 +30,7 @@ export function PriceSummary({ totals }: PriceSummaryProps) {
       </View>
       {totals.discount > 0 ? (
         <View style={styles.row}>
-          <AppText color="textSecondary">Discount</AppText>
+          <AppText color="textSecondary" style={styles.label}>{couponCode ? `Coupon ${couponCode}` : 'Discount'}</AppText>
           <AppText color="success">-{formatCurrency(totals.discount)}</AppText>
         </View>
       ) : null}
@@ -49,6 +51,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: Spacing.three,
+  },
+  // A long coupon code wraps instead of pushing the amount off the screen.
+  label: {
+    flexShrink: 1,
   },
   totalRow: {
     borderTopWidth: StyleSheet.hairlineWidth,

@@ -1,5 +1,5 @@
 import { Stack, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -19,7 +19,11 @@ const COLUMNS = 2;
 const SCREEN_EDGES = ['left', 'right', 'bottom'] as const;
 
 export function WishlistScreen() {
-  const { isHydrated } = useWishlist();
+  const { isHydrated, refresh } = useWishlist();
+  // Something may have been saved on the website or another phone.
+  useEffect(() => {
+    if (isHydrated) refresh();
+  }, [isHydrated, refresh]);
 
   return (
     <Screen edges={SCREEN_EDGES}>
@@ -32,10 +36,12 @@ export function WishlistScreen() {
 function SavedProducts() {
   const theme = useTheme();
   const router = useRouter();
-  const { ids, remove, clear } = useWishlist();
+  const { ids, remove, clear, refresh } = useWishlist();
   // The products are looked up once, for what was saved when this screen opened. Taking a heart
   // off then removes the card at once without another request, instead of reloading the list.
-  const [openedWith] = useState(ids);
+  const [openedWith, setOpenedWith] = useState(ids);
+  // Something new came from the account (saved on the website, or after signing in).
+  if (ids.some((id) => !openedWith.includes(id))) setOpenedWith(ids);
   const result = useApiData(`wishlist:${openedWith.join(',')}`, (signal) =>
     fetchProductsByIds(openedWith, signal),
   );
@@ -79,7 +85,10 @@ function SavedProducts() {
       refreshControl={
         <RefreshControl
           refreshing={result.isRefreshing}
-          onRefresh={result.reload}
+          onRefresh={() => {
+            refresh();
+            result.reload();
+          }}
           tintColor={theme.primary}
           colors={[theme.primary]}
         />

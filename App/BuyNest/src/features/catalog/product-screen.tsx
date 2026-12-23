@@ -7,13 +7,14 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/app-text';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
+import { Icon } from '@/components/ui/icon';
 import { LoadingState } from '@/components/ui/loading-state';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { QuantitySelector } from '@/components/ui/quantity-selector';
 import { Screen } from '@/components/ui/screen';
 import { Radius, Spacing } from '@/constants/theme';
 import { useCart } from '@/features/cart/cart-context';
-import { describeMinimum } from '@/features/cart/minimum-quantity';
+import { canMeetMinimum, describeMinimum } from '@/features/cart/minimum-quantity';
 import { ProductReviews } from '@/features/reviews/product-reviews';
 import { WishlistButton } from '@/features/wishlist/components/wishlist-button';
 import { PriceDisplay } from '@/features/catalog/components/price-display';
@@ -21,6 +22,8 @@ import { ProductGallery } from '@/features/catalog/components/product-gallery';
 import { PackOption } from '@/features/catalog/components/pack-option';
 import { ProductPolicyRows } from '@/features/catalog/components/product-policy';
 import { describeRestockWait, getStockStatus } from '@/features/catalog/stock-status';
+import { describeStockAlert } from '@/features/stock-alerts/stock-alerts-state';
+import { useNotifyMe } from '@/features/stock-alerts/use-notify-me';
 import { useApiData } from '@/hooks/use-api-data';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchProduct } from '@/services/api/catalog-api';
@@ -91,6 +94,10 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
   const quantityLabel = variantId || product.kind === 'COMBO'
     ? quantity === 1 ? 'pack' : 'packs'
     : quantity === 1 ? 'item' : 'items';
+
+  // The product itself, not one pack of it: the shop tells customers when it can be ordered at all.
+  const notify = useNotifyMe(product.id, !canMeetMinimum(product));
+  const offersNotify = notify.isAvailable;
 
   const addSelectedToCart = () => {
     addItem(selectedProduct, quantity);
@@ -210,22 +217,37 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
           </AppText>
           {canAdd || quantityInCart > 0 ? <AppText variant="bodyStrong">{formatCurrency(selectedProduct.sellingPrice * (canAdd ? quantity : quantityInCart))}</AppText> : null}
         </View>
+        {offersNotify ? (
+          <AppText variant="caption" color="textSecondary" accessibilityLiveRegion="polite">
+            {describeStockAlert(notify.isWaiting, notify.byEmail)}
+          </AppText>
+        ) : null}
         <View style={styles.actions}>
-        <View style={styles.action}>
+        {offersNotify ? (
+          <View style={styles.action}>
+            <PrimaryButton
+              title={notify.isWaiting ? 'We’ll tell you when it’s back' : 'Notify me when it’s back'}
+              variant={notify.isWaiting ? 'secondary' : 'primary'}
+              icon={<Icon name="bell" size={20} color={notify.isWaiting ? 'primary' : 'textOnPrimary'} />}
+              loading={notify.isBusy}
+              onPress={notify.toggle}
+            />
+          </View>
+        ) : <View style={styles.action}>
           <PrimaryButton
             title={canAdd ? 'Add to cart' : quantityInCart > 0 ? 'Already in cart' : 'Unavailable'}
             variant="secondary"
             disabled={!canAdd}
             onPress={addSelectedToCart}
           />
-        </View>
-        <View style={styles.action}>
+        </View>}
+        {offersNotify && quantityInCart === 0 ? null : <View style={styles.action}>
           <PrimaryButton
             title={!canAdd && quantityInCart > 0 ? 'View cart' : 'Buy now'}
             disabled={!canAdd && quantityInCart === 0}
             onPress={buyNow}
           />
-        </View>
+        </View>}
         </View>
       </View>
     </Screen>

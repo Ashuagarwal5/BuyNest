@@ -49,6 +49,11 @@ type ServerErrorCode =
   | 'PRICE_CHANGED'
   | 'TOO_MANY_OPEN_ORDERS'
   | 'CUSTOMER_BLOCKED'
+  | 'COUPON_NOT_VALID'
+  | 'WISHLIST_FULL'
+  | 'STOCK_ALERTS_FULL'
+  | 'STOCK_ALERTS_OFF'
+  | 'PRODUCT_IN_STOCK'
   | 'ORDER_NOT_FOUND'
   | 'NOTIFICATION_NOT_FOUND'
   | 'INVALID_TRACKING_TOKEN'
@@ -95,6 +100,11 @@ const KNOWN_SERVER_CODES: ServerErrorCode[] = [
   'PRICE_CHANGED',
   'TOO_MANY_OPEN_ORDERS',
   'CUSTOMER_BLOCKED',
+  'COUPON_NOT_VALID',
+  'WISHLIST_FULL',
+  'STOCK_ALERTS_FULL',
+  'STOCK_ALERTS_OFF',
+  'PRODUCT_IN_STOCK',
   'ORDER_NOT_FOUND',
   'NOTIFICATION_NOT_FOUND',
   'INVALID_TRACKING_TOKEN',
@@ -136,6 +146,12 @@ const SHOW_SERVER_MESSAGE: ApiErrorCode[] = [
   'PRODUCT_UNAVAILABLE',
   'DELIVERY_AREA_UNAVAILABLE',
   'TOO_MANY_OPEN_ORDERS',
+  // Why the coupon cannot be used ("This coupon has ended."), and the limits of the two lists.
+  'COUPON_NOT_VALID',
+  'WISHLIST_FULL',
+  'STOCK_ALERTS_FULL',
+  'STOCK_ALERTS_OFF',
+  'PRODUCT_IN_STOCK',
   // Written for customers by the server: "wait 40 seconds", "that code is not correct".
   'INVALID_OTP',
   'TOO_MANY_REQUESTS',
@@ -192,6 +208,11 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   PRICE_CHANGED: 'Prices or delivery charges changed. Check the new total and place the order again.',
   TOO_MANY_OPEN_ORDERS: 'You have too many orders waiting for confirmation.',
   CUSTOMER_BLOCKED: 'We are not able to take this order. Please contact the shop.',
+  COUPON_NOT_VALID: 'This coupon can no longer be used.',
+  WISHLIST_FULL: 'Your wishlist is full. Remove a product to save another.',
+  STOCK_ALERTS_FULL: 'You are waiting for too many products. Remove one to add another.',
+  STOCK_ALERTS_OFF: 'Back-in-stock messages are switched off right now.',
+  PRODUCT_IN_STOCK: 'Good news: this product is in stock now, so you can order it.',
   ORDER_NOT_FOUND: 'This order could not be found.',
   NOTIFICATION_NOT_FOUND: 'This notification is no longer available.',
   INVALID_TRACKING_TOKEN: 'This order cannot be opened from this device.',

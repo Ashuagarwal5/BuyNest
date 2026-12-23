@@ -10,6 +10,7 @@ import {
   asString,
 } from '@/services/api/parse';
 import type {
+  CreateOrderRequest,
   Order,
   OrderStatus,
   PaymentMethod,
@@ -30,35 +31,6 @@ const PAYMENT_STATUSES: readonly PaymentStatus[] = ['PENDING', 'COLLECTED', 'REF
 const PAYMENT_METHODS: readonly PaymentMethod[] = ['COD'];
 
 const TRACKING_TOKEN_HEADER = 'X-Tracking-Token';
-
-/**
- * Everything the app may send when placing an order. There is deliberately no price,
- * total, delivery charge or stock field: the server works all of those out itself and
- * rejects requests that try to supply them.
- */
-export type CreateOrderRequest = {
-  clientRequestId: string;
-  customer: { fullName: string; mobile: string };
-  address: {
-    addressLine1: string;
-    addressLine2: string;
-    landmark: string;
-    city: string;
-    pincode: string;
-    state?: string;
-    deliveryInstructions?: string;
-    /** The map pin, both or neither, and the pincode the phone read for it when it could. */
-    latitude?: number;
-    longitude?: number;
-    pinPincode?: string;
-  };
-  /** Only from older app versions, which picked an area. The server now finds it from the address. */
-  deliveryAreaId?: string;
-  items: { productId: string; variantId?: string; quantity: number }[];
-  paymentMethod: PaymentMethod;
-  /** The total shown at checkout. The server refuses the order if its own total differs. */
-  expectedTotalPaise?: number;
-};
 
 function parseOrder(value: unknown): Order {
   const dto = asObject(value);
@@ -96,6 +68,8 @@ function parseOrder(value: unknown): Order {
     subtotal: asInteger(dto.subtotalPaise),
     deliveryCharge: asInteger(dto.deliveryChargePaise),
     discount: asInteger(dto.discountPaise),
+    // Older servers send none.
+    couponCode: asNullableString(dto.couponCode),
     grandTotal: asInteger(dto.grandTotalPaise),
     paymentMethod: asOneOf(dto.paymentMethod, PAYMENT_METHODS),
     paymentStatus: asOneOf(dto.paymentStatus, PAYMENT_STATUSES),

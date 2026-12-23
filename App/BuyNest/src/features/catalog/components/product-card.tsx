@@ -11,6 +11,7 @@ import { ProductImage } from '@/features/catalog/components/product-image';
 import { SaleCountdown } from '@/features/catalog/components/sale-countdown';
 import { useSale } from '@/features/catalog/use-sale';
 import { getStockStatus } from '@/features/catalog/stock-status';
+import { NotifyCardButton } from '@/features/stock-alerts/components/notify-card-button';
 import { WishlistButton } from '@/features/wishlist/components/wishlist-button';
 import { useTheme } from '@/hooks/use-theme';
 import type { Product } from '@/types/catalog';
@@ -23,8 +24,8 @@ type ProductCardProps = {
 
 /**
  * A compact product tile: picture with tags (discount, new, low stock) and the wishlist heart on
- * it, then the category, name, and one row with the price on the left and a round add / quantity
- * control on the right. Nothing else, so cards stay short and scannable.
+ * it, then the category, name, rating, and one row with the price on the left and a round add /
+ * quantity control (or a bell, when sold out) on the right. Nothing else, so cards stay short and scannable.
  */
 export function ProductCard({ product, style }: ProductCardProps) {
   const theme = useTheme();
@@ -46,7 +47,7 @@ export function ProductCard({ product, style }: ProductCardProps) {
       <Link href={{ pathname: '/product/[id]', params: { id: product.id } }} asChild>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`${product.name}, ${formatCurrency(price)}${sale.remainingMs !== null ? ', sale ends soon' : ''}${isOutOfStock ? ', out of stock' : isLowStock ? `, ${stockStatus.label.toLowerCase()}` : ''}`}
+          accessibilityLabel={`${product.name}, ${formatCurrency(price)}${sale.remainingMs !== null ? ', sale ends soon' : ''}${product.rating ? `, rated ${product.rating.average.toFixed(1)} out of 5` : ''}${isOutOfStock ? ', out of stock' : isLowStock ? `, ${stockStatus.label.toLowerCase()}` : ''}`}
           style={({ pressed }) => pressed && styles.pressed}>
           <View>
             <ProductImage product={product} style={styles.image} />
@@ -104,6 +105,13 @@ export function ProductCard({ product, style }: ProductCardProps) {
             <AppText numberOfLines={2} style={styles.name}>
               {product.name}
             </AppText>
+            {product.rating ? (
+              <View style={styles.rating}>
+                <AppText variant="captionStrong" color="accent">★</AppText>
+                <AppText variant="captionStrong">{product.rating.average.toFixed(1)}</AppText>
+                <AppText variant="caption" color="textSecondary">({product.rating.count})</AppText>
+              </View>
+            ) : null}
             {product.policy?.deliveryMode === 'FREE' && !isOutOfStock ? (
               <AppText variant="captionStrong" color="success" numberOfLines={1}>
                 Free delivery
@@ -140,7 +148,9 @@ export function ProductCard({ product, style }: ProductCardProps) {
           ) : null}
         </View>
 
-        {isOutOfStock ? null : quantityInCart > 0 ? (
+        {isOutOfStock ? (
+          <NotifyCardButton productId={product.id} productName={product.name} />
+        ) : quantityInCart > 0 ? (
           <QuantitySelector
             size="compact"
             quantity={quantityInCart}
@@ -256,6 +266,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     // Two lines reserved so a one-line name does not make its card shorter than its neighbour.
     minHeight: 38,
+  },
+  rating: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
   footer: {
     flexDirection: 'row',

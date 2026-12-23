@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -12,6 +12,7 @@ import { ConnectionCheck } from '@/features/account/components/connection-check'
 import { useAddresses } from '@/features/addresses/addresses-context';
 import { useAuth } from '@/features/auth/auth-context';
 import { useNotifications } from '@/features/notifications/notifications-context';
+import { useStockAlerts } from '@/features/stock-alerts/stock-alerts-context';
 import { THEME_OPTIONS } from '@/features/theme/appearance-screen';
 import { useThemePreference } from '@/features/theme/theme-context';
 import { useWishlist } from '@/features/wishlist/wishlist-context';
@@ -36,6 +37,8 @@ export function AccountScreen() {
   const { addresses } = useAddresses();
   const { state } = useAuth();
   const { unreadCount } = useNotifications();
+  const { isAvailable: hasStockAlerts, alerts, ensureLoaded: loadStockAlerts } = useStockAlerts();
+  useEffect(() => loadStockAlerts(), [loadStockAlerts]);
   const { preference: themePreference } = useThemePreference();
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const themeLabel = THEME_OPTIONS.find(option => option.value === themePreference)?.title ?? 'Light';
@@ -59,6 +62,15 @@ export function AccountScreen() {
       accessibilityLabel: `My Wishlist, ${wishlistCount} saved`,
       onPress: () => router.push('/wishlist'),
     },
+    // Kept while the shop has paused the messages, so requests already made can still be taken back.
+    ...(state.status === 'signedIn' && (hasStockAlerts || (alerts?.productIds.length ?? 0) > 0) ? [{
+      key: 'stock-alerts',
+      icon: 'bell' as const,
+      title: 'Waiting for stock',
+      detail: alerts && alerts.productIds.length > 0 ? `${alerts.productIds.length} ${alerts.productIds.length === 1 ? 'product' : 'products'}` : 'Nothing right now',
+      accessibilityLabel: `Waiting for stock, ${alerts?.productIds.length ?? 0} products`,
+      onPress: () => router.push('/stock-alerts'),
+    }] : []),
     {
       key: 'addresses',
       icon: 'location',
@@ -100,7 +112,7 @@ export function AccountScreen() {
         <AccountCard />
 
         {[
-          { title: 'Your shopping', rows: rows.filter(row => ['orders', 'reviews', 'wishlist', 'addresses'].includes(row.key)) },
+          { title: 'Your shopping', rows: rows.filter(row => ['orders', 'reviews', 'wishlist', 'stock-alerts', 'addresses'].includes(row.key)) },
           { title: 'Support & settings', rows: rows.filter(row => ['appearance', 'help', 'about', 'settings'].includes(row.key)) },
         ].map(group => <View key={group.title} style={styles.group}>
           <AppText variant="captionStrong" color="textSecondary" style={styles.groupTitle}>{group.title}</AppText>
