@@ -45,6 +45,20 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
 
+  rider:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: App/DoorKartRider
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+
   admin:
     runs-on: ubuntu-latest
     defaults:

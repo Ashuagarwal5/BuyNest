@@ -1,0 +1,58 @@
+import { useLocalSearchParams } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+
+import { AppText } from '@/components/ui/app-text';
+import { Notice } from '@/components/ui/notice';
+import { SectionCard } from '@/components/ui/section-card';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { ValueRow } from '@/components/ui/value-row';
+import { Strings } from '@/constants/strings';
+import { Spacing } from '@/constants/theme';
+import { ItemsCard } from '@/features/deliveries/items-card';
+import { PlaceCard } from '@/features/deliveries/place-card';
+import { TaskScreen } from '@/features/today/task-screen';
+import { showsCashWarning } from '@/features/today/today-model';
+import type { Delivery } from '@/types/rider';
+import { formatCurrency } from '@/utils/money';
+
+export function DeliveryScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <TaskScreen find={(today) => today.deliveries.find((delivery) => delivery.id === id)}>
+      {(delivery) => <DeliveryDetails delivery={delivery} />}
+    </TaskScreen>
+  );
+}
+
+function DeliveryDetails({ delivery }: { delivery: Delivery }) {
+  return (
+    <>
+      <View style={styles.title}>
+        <AppText variant="heading" selectable>{delivery.orderNumber}</AppText>
+        <StatusBadge label={Strings.status[delivery.orderStatus]} color={delivery.orderStatus === 'OUT_FOR_DELIVERY' ? 'success' : 'primary'} />
+      </View>
+      {showsCashWarning(delivery) ? <Notice tone="danger">{Strings.notices.cashRisk}</Notice> : null}
+      <PlaceCard place={delivery} />
+      <ItemsCard title={Strings.delivery.items} items={delivery.items} />
+      <SectionCard title={Strings.delivery.money}>
+        <View style={styles.rows}>
+          <ValueRow label={Strings.delivery.total} value={formatCurrency(delivery.totalPaise)} />
+          <ValueRow label={Strings.delivery.paid} value={formatCurrency(delivery.totalPaise - delivery.amountDuePaise)} />
+        </View>
+        {delivery.amountDuePaise > 0 ? (
+          <View accessible>
+            <AppText color="textSecondary">{Strings.delivery.due}</AppText>
+            <AppText variant="display" color="primary">{formatCurrency(delivery.amountDuePaise)}</AppText>
+          </View>
+        ) : (
+          <AppText variant="bodyStrong" color="success">{Strings.delivery.nothingDue}</AppText>
+        )}
+      </SectionCard>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  rows: { gap: Spacing.one },
+});

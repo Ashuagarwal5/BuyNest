@@ -1,0 +1,36 @@
+import { apiRequest } from '@/services/api/client';
+import {
+  parseCash, parseHistory, parseLedger, parseMe, parseShop, parseSignIn, parseToday,
+} from '@/services/api/rider-parse';
+
+/** A signed-in read: the token, and a way to cancel. */
+type Read = { token: string; signal?: AbortSignal };
+
+const PAGE_SIZE = 25;
+
+export const signInRequest = (email: string, password: string) =>
+  apiRequest('/rider/auth/login', { method: 'POST', body: { email, password }, parse: parseSignIn });
+
+export const fetchMe = ({ token, signal }: Read) => apiRequest('/rider/auth/me', { token, signal, parse: parseMe });
+
+export const signOutRequest = (token: string) =>
+  apiRequest('/rider/auth/logout', { method: 'POST', token, parse: () => undefined });
+
+export const fetchToday = ({ token, signal }: Read) => apiRequest('/rider/today', { token, signal, parse: parseToday });
+
+export const fetchCash = ({ token, signal }: Read) => apiRequest('/rider/cash', { token, signal, parse: parseCash });
+
+/** The rider's cash entries, newest first; `day` (an IST shop day) limits them to that day. */
+export function fetchLedger({ token, signal }: Read, { page, day }: { page: number; day: string | null }) {
+  const query = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), ...(day ? { from: day, to: day } : {}) });
+  return apiRequest(`/rider/ledger?${query.toString()}`, { token, signal, parse: parseLedger });
+}
+
+/** What the rider finished on one IST shop day, with that day's cash. */
+export function fetchHistory({ token, signal }: Read, { page, day }: { page: number; day: string }) {
+  const query = new URLSearchParams({ from: day, to: day, page: String(page), limit: String(PAGE_SIZE) });
+  return apiRequest(`/rider/history?${query.toString()}`, { token, signal, parse: parseHistory });
+}
+
+/** The shop's public contact details; no sign-in needed. */
+export const fetchShopContact = (signal?: AbortSignal) => apiRequest('/shop', { signal, parse: parseShop });
