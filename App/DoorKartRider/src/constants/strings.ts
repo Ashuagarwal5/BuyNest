@@ -171,7 +171,7 @@ export const Strings = {
     signOutMessage: 'Your list and customer details are removed from this phone.',
     signOutProblemTitle: 'Signed out',
     signOutPending: (count: number) =>
-      `${count === 1 ? '1 update is' : `${count} updates are`} not finished. They stay on this phone and continue only when you sign in here again. Your list and customer details are removed.`,
+      `${count === 1 ? '1 update is not finished. It stays on this phone and continues' : `${count} updates are not finished. They stay on this phone and continue`} only when you sign in here again. Your list and customer details are removed.`,
     updates: (count: number) => (count === 0 ? 'Unfinished updates' : `Unfinished updates (${count})`),
   },
   reasons: {

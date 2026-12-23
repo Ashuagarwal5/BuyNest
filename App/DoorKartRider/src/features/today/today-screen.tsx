@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { SectionList, StyleSheet, View } from 'react-native';
+import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -48,7 +48,12 @@ export function TodayScreen() {
   return (
     <Screen edges={EDGES}>
       {today.status === 'loading' ? <LoadingState /> : null}
-      {today.status === 'error' ? <ErrorState error={today.error} onRetry={() => today.reload()} /> : null}
+      {today.status === 'error' ? (
+        <ScrollView contentContainerStyle={styles.failed}>
+          <UpdatesBanner />
+          <ErrorState error={today.error} onRetry={() => today.reload()} />
+        </ScrollView>
+      ) : null}
       {today.status === 'success' ? <TodayList today={today.data} /> : null}
     </Screen>
   );
@@ -120,6 +125,7 @@ function Figure({ label, value, color = 'text' }: { label: string; value: string
 }
 
 const styles = StyleSheet.create({
+  failed: { flexGrow: 1, padding: Spacing.three },
   content: { padding: Spacing.three, paddingBottom: Spacing.five },
   header: { gap: Spacing.three },
   figures: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
