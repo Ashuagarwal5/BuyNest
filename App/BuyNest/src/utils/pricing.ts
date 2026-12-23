@@ -59,7 +59,7 @@ export function calculateGrandTotal(amounts: Omit<OrderTotals, 'grandTotal'>): n
 export function calculateOrderTotals(lines: PricedLine[], area: DeliveryRule): OrderTotals {
   const subtotal = calculateSubtotal(lines);
   const deliveryCharge = calculateDeliveryCharge(subtotal, area, lines);
-  // Coupons do not exist yet; the field is here so orders have a stable shape when they do.
+  // Only the server knows what a coupon takes off, so the app's own estimate never includes one.
   const discount = 0;
 
   return {

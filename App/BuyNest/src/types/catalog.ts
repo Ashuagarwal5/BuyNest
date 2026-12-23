@@ -70,4 +70,6 @@ export type Product = {
   policy?: ProductPolicy;
   isFeatured: boolean;
   isNew: boolean;
+  /** From published reviews, 1 to 5. Missing when there are none. */
+  rating?: { average: number; count: number };
 };

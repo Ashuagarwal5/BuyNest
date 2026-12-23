@@ -34,8 +34,10 @@ import {
 } from '@/features/checkout/checkout-details';
 import { loadSavedCheckoutDetails, saveCheckoutDetails } from '@/features/checkout/checkout-storage';
 import { AddressForm } from '@/features/checkout/components/address-form';
+import { CouponSection } from '@/features/checkout/components/coupon-section';
 import { ServiceabilityNotice } from '@/features/checkout/components/serviceability-notice';
 import { useDeliveryCheck } from '@/features/checkout/use-delivery-check';
+import { type CouponState, judgeCoupon, recallCoupon, rememberCoupon } from '@/features/checkout/coupons';
 import { PaymentMethodSection } from '@/features/checkout/components/payment-method-section';
 import { SavedAddressPicker } from '@/features/checkout/components/saved-address-picker';
 import { OrderItemRow } from '@/features/orders/components/order-item-row';
@@ -46,7 +48,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { type ApiError, toApiError } from '@/services/api/api-error';
 import type { Account } from '@/services/api/auth-api';
 import { fetchDeliveryAreas } from '@/services/api/catalog-api';
-import { fetchCheckoutQuote } from '@/services/api/checkout-api';
+import { fetchCheckoutQuote, fetchOfferedCoupons } from '@/services/api/checkout-api';
 import type { PaymentMethod } from '@/types/order';
 import { formatCurrency } from '@/utils/money';
 import {
@@ -107,10 +109,10 @@ function ValidatedCheckout({ token }: { token: string }) {
   const session = useApiData(`checkout-session:${token}`, (signal) => validateSession(signal));
   if (session.status === 'loading') return <Screen edges={SCREEN_EDGES}><LoadingState /></Screen>;
   if (session.status === 'error') return <Screen edges={SCREEN_EDGES}><ErrorState error={session.error} onRetry={session.reload} /></Screen>;
-  return <CheckoutForm account={session.data.account} />;
+  return <CheckoutForm account={session.data.account} token={token} />;
 }
 
-function CheckoutForm({ account }: { account: Account | null }) {
+function CheckoutForm({ account, token }: { account: Account | null; token: string }) {
   const theme = useTheme();
   const router = useRouter();
   const headerHeight = useHeaderHeight();
@@ -128,6 +130,10 @@ function CheckoutForm({ account }: { account: Account | null }) {
   const [saveForLater, setSaveForLater] = useState(true);
   const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [editSavedAddress, setEditSavedAddress] = useState(false);
+
+  const [chosenCoupon, setChosenCoupon] = useState(() => recallCoupon(token));
+  // A code the shop turned down: shown with its reason, but not sent again and again.
+  const [refusedCoupon, setRefusedCoupon] = useState<{ code: string; message: string } | null>(null);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const hasEdited = useRef(false);
@@ -188,11 +194,31 @@ function CheckoutForm({ account }: { account: Account | null }) {
   const quoteItems = lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? { variantId: line.product.variantId } : {}), quantity: line.quantity }));
   const quotePincode = checkedArea && /^[1-9]\d{5}$/.test(details.pincode.trim()) ? details.pincode.trim() : undefined;
   const quotePin = details.pin ? { latitude: details.pin.latitude, longitude: details.pin.longitude } : {};
-  const quoteKey = quotePincode && quoteItems.length > 0 ? JSON.stringify([quotePincode, quotePin, quoteItems]) : 'none';
+  // The coupons on offer. A server without coupons, or no answer, only means there is no coupon box.
+  const offers = useApiData(`checkout-coupons:${token}`, (signal) => fetchOfferedCoupons(token, signal));
+  const couponCode = offers.status === 'success' && refusedCoupon?.code !== chosenCoupon ? chosenCoupon : '';
+  const quoteKey = quotePincode && quoteItems.length > 0 ? JSON.stringify([quotePincode, quotePin, quoteItems, couponCode]) : 'none';
   const quote = useApiData(`checkout-quote:${quoteKey}`, (signal) =>
-    quotePincode && quoteItems.length > 0 ? fetchCheckoutQuote({ pincode: quotePincode, ...quotePin, items: quoteItems }, signal) : Promise.resolve(null)
+    quotePincode && quoteItems.length > 0
+      ? fetchCheckoutQuote({ pincode: quotePincode, ...quotePin, items: quoteItems }, couponCode ? { code: couponCode, token } : null, signal)
+      : Promise.resolve(null)
   );
   const serverQuote = quote.status === 'success' ? quote.data : null;
+  const coupon: CouponState = refusedCoupon ? { status: 'problem', message: refusedCoupon.message } : judgeCoupon(couponCode, serverQuote?.coupon);
+  // Too small a cart can still grow, so that code is kept; any other refusal is final and must not be asked again.
+  const couponProblem = couponCode ? serverQuote?.coupon?.problem : null;
+  if (couponProblem && couponProblem.reason !== 'MINIMUM_ORDER' && refusedCoupon?.code !== couponCode) {
+    setRefusedCoupon({ code: couponCode, message: couponProblem.message });
+  }
+
+  const chooseCoupon = (code: string) => {
+    setChosenCoupon(code);
+    setRefusedCoupon(null);
+    setSubmitError(null);
+  };
+  useEffect(() => {
+    rememberCoupon(token, refusedCoupon ? '' : chosenCoupon);
+  }, [token, chosenCoupon, refusedCoupon]);
 
   // Nothing is shown (or sent) until the device has been checked for an unconfirmed order.
   if (!isHydrated || !pendingReady || !addressesReady || areaList.status === 'loading') {
@@ -289,6 +315,12 @@ function CheckoutForm({ account }: { account: Account | null }) {
       setSubmitError(deliveryCheck.data?.message ?? 'We do not deliver to this pincode yet.');
       return;
     }
+    // The app's own estimate knows nothing about coupons, so with one chosen only the shop's total may be sent.
+    if (coupon.status === 'unconfirmed') {
+      if (quote.status === 'error') quote.reload();
+      setSubmitError(quote.status === 'loading' ? 'Checking your coupon. Please try again in a moment.' : 'Your coupon could not be checked. Try again, or remove it to order without it.');
+      return;
+    }
     setSubmitError(null);
 
     // Only what the customer chose is sent. Prices, totals and the delivery charge are
@@ -308,10 +340,12 @@ function CheckoutForm({ account }: { account: Account | null }) {
       },
       items: lines.map((line) => ({ productId: line.product.id, ...(line.product.variantId ? {variantId:line.product.variantId} : {}), quantity: line.quantity })),
       paymentMethod: PAYMENT_METHOD,
+      ...(coupon.status === 'applied' ? { couponCode } : {}),
       ...(estimate ? { expectedTotalPaise: estimate.grandTotal } : {}),
     });
 
     if (result.ok) {
+      if (coupon.status === 'applied') rememberCoupon(token, '');
       if (!isActive.current) { clearIfMatches(result.cartFingerprint); return; }
       // Losing the remembered details only costs convenience, so this is not awaited.
       if (!account) saveCheckoutDetails(details);
@@ -368,6 +402,11 @@ function CheckoutForm({ account }: { account: Account | null }) {
         const { code } = result.error;
         if (code === 'CATALOG_CHANGED' || code === 'QUANTITY_LIMIT' || code === 'OUT_OF_STOCK' || code === 'PRODUCT_UNAVAILABLE' || code === 'PRODUCT_NOT_FOUND') {
           refreshProducts();
+        }
+        if (code === 'COUPON_NOT_VALID') {
+          // The order was refused, not placed without the coupon: show the total without it before the next tap.
+          setRefusedCoupon({ code: couponCode, message: result.error.message });
+          setSubmitError(`${result.error.message} Check the total without it, then place the order again.`);
         }
         if (code === 'PRICE_CHANGED') {
           // The server says what the total is now: show it, and price the cart again, so the next tap sends it.
@@ -479,9 +518,21 @@ function CheckoutForm({ account }: { account: Account | null }) {
           </SectionCard>
 
           <SectionCard title="Price details">
+            {offers.status === 'success' ? (
+              <CouponSection
+                offers={offers.data.filter((offer) => offer.code !== refusedCoupon?.code)}
+                subtotal={subtotal}
+                code={couponCode}
+                coupon={coupon}
+                isChecking={quote.status === 'loading' && quoteKey !== 'none'}
+                disabled={isSubmitting || isSavingAddress}
+                onApply={chooseCoupon}
+                onRemove={() => chooseCoupon('')}
+              />
+            ) : null}
             {estimate ? (
               <>
-                <PriceSummary totals={estimate} />
+                <PriceSummary totals={estimate} couponCode={coupon.status === 'applied' ? couponCode : null} />
                 {freeDeliveryShortfall > 0 && estimate.deliveryCharge > 0 ? (
                   <AppText variant="caption" color="textSecondary">
                     Add {formatCurrency(freeDeliveryShortfall)} more for free delivery.

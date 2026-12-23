@@ -45,6 +45,11 @@ export function isAddressNext(value: unknown): boolean {
   return value === 'address';
 }
 
+/** The product to return to after signing in, or null. Only a plain product id is followed, never a path. */
+export function productNext(next: unknown, productId: unknown): string | null {
+  return next === 'product' && typeof productId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(productId) ? productId : null;
+}
+
 /** A small allowlist keeps login redirects within supported application flows. */
 export function isCheckoutNext(value: unknown): boolean {
   return value === 'checkout';

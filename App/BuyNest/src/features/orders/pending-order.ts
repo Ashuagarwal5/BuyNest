@@ -21,9 +21,10 @@
  * previous run of the app, which stopped before it heard back, so it is turned into UNKNOWN.
  */
 
-import { fingerprintCartItems } from '@/features/cart/cart-fingerprint';
-import type { CreateOrderRequest } from '@/services/api/orders-api';
-import { readJson, removeItem, StorageKeys, writeJson } from '@/services/storage';
+// Relative, not '@/': the backend's tests import this file.
+import { readJson, removeItem, StorageKeys, writeJson } from '../../services/storage';
+import type { CreateOrderRequest } from '../../types/order';
+import { fingerprintCartItems } from '../cart/cart-fingerprint';
 
 export type OrderSubmission = Omit<CreateOrderRequest, 'clientRequestId'>;
 
@@ -71,6 +72,8 @@ export function fingerprintSubmission(submission: OrderSubmission): string {
       .map((item) => item.variantId ? `${JSON.stringify([item.productId,item.variantId])}x${item.quantity}` : `${item.productId}x${item.quantity}`)
       .sort((a, b) => a.localeCompare(b)),
     paymentMethod: submission.paymentMethod,
+    // Another coupon, or none, is another order: retrying must not bring back a coupon that was taken off.
+    ...(submission.couponCode ? { couponCode: submission.couponCode } : {}),
   });
 }
 
@@ -138,6 +141,7 @@ function isPendingAttempt(value: unknown): value is PendingOrderAttempt {
     (address.pinPincode === undefined || (isText(address.pinPincode) && address.latitude !== undefined)) &&
     // Saved by older versions with an area; newer ones leave it out.
     (request.deliveryAreaId === undefined || isText(request.deliveryAreaId)) &&
+    (request.couponCode === undefined || isText(request.couponCode)) &&
     request.paymentMethod === 'COD' &&
     Array.isArray(request.items) &&
     request.items.length > 0 &&

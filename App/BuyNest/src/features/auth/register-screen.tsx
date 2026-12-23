@@ -28,6 +28,7 @@ import { VerifyCodePanel } from '@/features/auth/components/verify-code-panel';
 import {
   isAddressNext,
   isCheckoutNext,
+  productNext,
   type RegistrationFieldErrors,
   type RegistrationInput,
   validateRegistrationForm,
@@ -70,7 +71,8 @@ export function RegisterScreen() {
 
 function RegistrationForm({ config }: { config: AuthConfig }) {
   const router = useRouter();
-  const { next } = useLocalSearchParams<{ next?: string | string[] }>();
+  const { next, productId } = useLocalSearchParams<{ next?: string | string[]; productId?: string | string[] }>();
+  const returnProductId = productNext(next, productId);
   const { completeSignIn } = useAuth();
   const theme = useTheme();
   const shop = useApiData('registration-policies', (signal) => fetchShopInfo(signal));
@@ -97,7 +99,7 @@ function RegistrationForm({ config }: { config: AuthConfig }) {
     return () => { mounted.current = false; };
   }, []);
 
-  const goToLogin = () => router.replace(isCheckoutNext(next) ? { pathname: '/sign-in', params: { next: 'checkout' } } : addAddress ? { pathname: '/sign-in', params: { next: 'address' } } : '/sign-in');
+  const goToLogin = () => router.replace(isCheckoutNext(next) ? { pathname: '/sign-in', params: { next: 'checkout' } } : addAddress ? { pathname: '/sign-in', params: { next: 'address' } } : returnProductId ? { pathname: '/sign-in', params: { next: 'product', productId: returnProductId } } : '/sign-in');
 
   const clearFieldError = (field: keyof RegistrationFieldErrors) => {
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
@@ -152,6 +154,11 @@ function RegistrationForm({ config }: { config: AuthConfig }) {
       const result = await verifyRegistration(submitted.email, enteredCode);
       if (!mounted.current) return;
       await completeSignIn(result);
+      if (returnProductId) {
+        // After "Notify me": back to the product, with sign-in and this form taken off the stack.
+        router.dismissTo({ pathname: '/product/[id]', params: { id: returnProductId } });
+        return;
+      }
       router.replace(addAddress ? { pathname: '/address/[id]', params: { id: 'new', ...(isCheckoutNext(next) ? { next: 'checkout' } : {}) } } : isCheckoutNext(next) ? '/checkout' : '/account');
     } catch (caught) {
       if (!mounted.current) return;
