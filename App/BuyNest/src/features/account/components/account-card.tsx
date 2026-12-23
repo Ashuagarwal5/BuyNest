@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Radius, Spacing } from '@/constants/theme';
 import { type SignOutOptions, useAuth } from '@/features/auth/auth-context';
+import { useWishlist } from '@/features/wishlist/wishlist-context';
 import { useTheme } from '@/hooks/use-theme';
 import { toApiError } from '@/services/api/api-error';
 
@@ -16,6 +17,7 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
   const theme = useTheme();
   const router = useRouter();
   const { state, signOut, deleteAccount, retrySession } = useAuth();
+  const { isInAccount } = useWishlist();
   const [isBusy, setIsBusy] = useState(false);
 
   const run = async (action: (options?: SignOutOptions) => Promise<void>, confirmLabel: string, options?: SignOutOptions) => {
@@ -97,7 +99,9 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
           {manageAccount ? <>
             <PrimaryButton title="Sign out" variant="secondary" loading={isBusy} onPress={() => void run(signOut, 'Sign out and remove it')} />
             <AppText variant="caption" color="textSecondary">
-              Signing out clears your cart, wishlist and saved details from this phone.
+              {isInAccount
+                ? 'Signing out clears your cart and saved details from this phone. Your wishlist stays in your account.'
+                : 'Signing out clears your cart, wishlist and saved details from this phone.'}
             </AppText>
             <PrimaryButton title="Delete my account" variant="danger" disabled={isBusy} onPress={confirmDelete} />
           </> : null}

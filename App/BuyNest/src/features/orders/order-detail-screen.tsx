@@ -123,7 +123,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
         </SectionCard>
 
         <SectionCard title="Price Details">
-          <PriceSummary totals={order} />
+          <PriceSummary totals={order} couponCode={order.couponCode} />
         </SectionCard>
 
         <SectionCard title="Payment">

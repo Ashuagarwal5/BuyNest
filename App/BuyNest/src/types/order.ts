@@ -59,6 +59,8 @@ export type Order = {
   subtotal: number;
   deliveryCharge: number;
   discount: number;
+  /** The coupon the discount came from, if any. */
+  couponCode?: string | null;
   grandTotal: number;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
@@ -79,4 +81,35 @@ export type TrackedOrder = {
   trackingToken: string;
   /** ISO 8601 timestamp, used to list newest first before details have loaded. */
   createdAt: string;
+};
+
+/**
+ * Everything the app may send when placing an order. There is deliberately no price,
+ * total, delivery charge or stock field: the server works all of those out itself and
+ * rejects requests that try to supply them.
+ */
+export type CreateOrderRequest = {
+  clientRequestId: string;
+  customer: { fullName: string; mobile: string };
+  address: {
+    addressLine1: string;
+    addressLine2: string;
+    landmark: string;
+    city: string;
+    pincode: string;
+    state?: string;
+    deliveryInstructions?: string;
+    /** The map pin, both or neither, and the pincode the phone read for it when it could. */
+    latitude?: number;
+    longitude?: number;
+    pinPincode?: string;
+  };
+  /** Only from older app versions, which picked an area. The server now finds it from the address. */
+  deliveryAreaId?: string;
+  items: { productId: string; variantId?: string; quantity: number }[];
+  paymentMethod: PaymentMethod;
+  /** A coupon the shop has confirmed for this cart. If it stopped working, the order is refused (COUPON_NOT_VALID). */
+  couponCode?: string;
+  /** The total shown at checkout. The server refuses the order if its own total differs. */
+  expectedTotalPaise?: number;
 };

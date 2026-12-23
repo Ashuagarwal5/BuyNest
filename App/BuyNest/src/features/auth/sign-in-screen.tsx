@@ -16,7 +16,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { AuthHeader } from '@/features/auth/components/auth-header';
 import { VerifyCodePanel } from '@/features/auth/components/verify-code-panel';
 import { isExpoGo, signInWithGoogle } from '@/features/auth/google-sign-in';
-import { isAddressNext, isCheckoutNext } from '@/features/auth/registration-form';
+import { isAddressNext, isCheckoutNext, productNext } from '@/features/auth/registration-form';
 import { useOtpTimers } from '@/features/auth/use-otp-timers';
 import { useApiData } from '@/hooks/use-api-data';
 import { useTheme } from '@/hooks/use-theme';
@@ -54,7 +54,8 @@ export function SignInScreen() {
 function SignInOptions({ config }: { config: AuthConfig }) {
   const router = useRouter();
   const theme = useTheme();
-  const { next } = useLocalSearchParams<{ next?: string | string[] }>();
+  const { next, productId } = useLocalSearchParams<{ next?: string | string[]; productId?: string | string[] }>();
+  const returnProductId = productNext(next, productId);
   const { completeSignIn } = useAuth();
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [isGoogleBusy, setIsGoogleBusy] = useState(false);
@@ -66,7 +67,10 @@ function SignInOptions({ config }: { config: AuthConfig }) {
     } else if (isAddressNext(next)) {
       router.replace({ pathname: '/address/[id]', params: { id: 'new' } });
     } else if (router.canGoBack()) {
+      // Also after "Notify me": back to the product or the list it was tapped on.
       router.back();
+    } else if (returnProductId) {
+      router.replace({ pathname: '/product/[id]', params: { id: returnProductId } });
     } else {
       router.replace('/account');
     }
@@ -149,7 +153,9 @@ function SignInOptions({ config }: { config: AuthConfig }) {
         ? { pathname: '/register', params: { next: 'checkout' } }
         : isAddressNext(next)
           ? { pathname: '/register', params: { next: 'address' } }
-          : '/register'
+          : returnProductId
+            ? { pathname: '/register', params: { next: 'product', productId: returnProductId } }
+            : '/register'
     );
 
   return (
