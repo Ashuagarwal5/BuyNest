@@ -17,12 +17,21 @@ export type SavedAddress = CheckoutDetails & {
 /** What the editor produces: everything except what the address book assigns. */
 export type AddressDraft = CheckoutDetails & { label: AddressLabel; isDefault: boolean };
 
+/** Landmarks that already say where they are: "Near City Hospital", "Opposite the post office". */
+const PLACED_LANDMARK = /^(near|opp|opposite|behind|beside|besides|next to|in front of|close to|above|below)\b/i;
+
+/** The landmark in words: "Near" is added only to a bare name, so a shop tapped on the map never reads "Near Near". */
+export function landmarkLine(landmark: string): string {
+  const text = landmark.trim();
+  return text === '' || PLACED_LANDMARK.test(text) ? text : `Near ${text}`;
+}
+
 /** The address as lines of text, for showing on a card. */
 export function formatAddressLines(address: CheckoutDetails): string[] {
   return [
     address.addressLine1.trim(),
     address.addressLine2.trim(),
-    address.landmark.trim() ? `Near ${address.landmark.trim()}` : '',
+    landmarkLine(address.landmark),
     `${address.city.trim()} - ${address.pincode.trim()}`,
     address.state.trim(),
   ].filter((line) => line !== '');
