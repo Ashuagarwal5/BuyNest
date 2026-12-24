@@ -167,6 +167,14 @@ export function fetchProducts(filter: ProductFilter, signal?: AbortSignal): Prom
   });
 }
 
+/** What customers really bought most, best first. Empty until the shop has sold enough. */
+export function fetchMostBought(signal?: AbortSignal): Promise<Product[]> {
+  return apiRequest('/most-bought', {
+    signal,
+    parse: (data) => asArray(asObject(data).items, parseProduct),
+  });
+}
+
 export type ProductPage = { items: Product[]; hasMore: boolean };
 
 /** One page of a long list. The list screens ask for the next page as the customer scrolls. */

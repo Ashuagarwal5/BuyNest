@@ -258,7 +258,7 @@ function SheetContent({
           {toggleRow('New arrivals', 'Recently added products', draft.newArrivalsOnly, (next) =>
             set('newArrivalsOnly', next),
           )}
-          {toggleRow('Popular', 'Products we recommend', draft.popularOnly, (next) =>
+          {toggleRow('Our picks', 'Products we recommend', draft.popularOnly, (next) =>
             set('popularOnly', next),
           )}
           {toggleRow('In stock', 'Hide products that are sold out', draft.inStockOnly, (next) =>

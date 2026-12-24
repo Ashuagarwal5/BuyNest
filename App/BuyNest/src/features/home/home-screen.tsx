@@ -15,7 +15,7 @@ import { ProductRail } from '@/features/home/components/product-rail';
 import { HeroCarousel } from '@/features/home/components/hero-carousel';
 import { useApiData } from '@/hooks/use-api-data';
 import { useTheme } from '@/hooks/use-theme';
-import { fetchCategories, fetchProducts } from '@/services/api/catalog-api';
+import { fetchCategories, fetchMostBought, fetchProducts } from '@/services/api/catalog-api';
 
 const SERVICE_POINTS: { icon: IconName; label: string }[] = [
   { icon: 'delivery', label: 'Fast local delivery' },
@@ -26,8 +26,10 @@ const SERVICE_POINTS: { icon: IconName; label: string }[] = [
 const HOME_ROW_SIZE = 10;
 
 async function loadHome(signal: AbortSignal) {
-  const [allCategories, popular, newArrivals] = await Promise.all([
+  const [allCategories, mostBought, popular, newArrivals] = await Promise.all([
     fetchCategories(signal),
+    // An extra: a server from before this list (404), or a failure, only hides the row.
+    fetchMostBought(signal).catch(() => []),
     fetchProducts({ featured: true }, signal),
     fetchProducts({ isNew: true }, signal),
   ]);
@@ -39,7 +41,7 @@ async function loadHome(signal: AbortSignal) {
       products: (await fetchProducts({ categorySlug: category.slug }, signal)).slice(0, HOME_ROW_SIZE),
     }))
   );
-  return { categories, popular, newArrivals, categoryRows };
+  return { categories, mostBought, popular, newArrivals, categoryRows };
 }
 
 export function HomeScreen() {
@@ -92,7 +94,7 @@ export function HomeScreen() {
     );
   }
 
-  const { categories, popular, newArrivals, categoryRows } = home.data;
+  const { categories, mostBought, popular, newArrivals, categoryRows } = home.data;
 
   return (
     <Screen>
@@ -131,8 +133,9 @@ export function HomeScreen() {
           </View>
         ) : null}
 
+        <ProductRail title="Most bought" products={mostBought} />
         <ProductRail
-          title="Popular Products"
+          title="Our picks"
           products={popular}
           onViewAll={() => router.push({ pathname: '/collection/[kind]', params: { kind: 'popular' } })}
         />
