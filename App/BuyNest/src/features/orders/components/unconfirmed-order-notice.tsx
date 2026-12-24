@@ -5,8 +5,10 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/app-text';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Radius, Spacing } from '@/constants/theme';
+import { useAuth } from '@/features/auth/auth-context';
 import { useCart } from '@/features/cart/cart-context';
 import { useOrders } from '@/features/orders/order-context';
+import { pendingOrderAccess } from '@/features/orders/pending-order-access';
 import { useTheme } from '@/hooks/use-theme';
 
 type UnconfirmedOrderNoticeProps = {
@@ -24,6 +26,9 @@ export function UnconfirmedOrderNotice({ navigation = 'push' }: UnconfirmedOrder
   const router = useRouter();
   const { pending, isSubmitting, retryPending } = useOrders();
   const { clearIfMatches } = useCart();
+  const { state: auth } = useAuth();
+  // Signed in to the account that placed it: nothing to sign in to, only the retry is left.
+  const isOwner = pendingOrderAccess(pending?.accountId, auth).allowed;
   // What the last retry found, kept after a definite refusal removes the attempt itself.
   const [outcome, setOutcome] = useState<string | null>(null);
 
@@ -64,7 +69,7 @@ export function UnconfirmedOrderNotice({ navigation = 'push' }: UnconfirmedOrder
     <View
       accessibilityRole="alert"
       style={[styles.container, { backgroundColor: theme.accentSoft, borderColor: theme.accent }]}>
-      {pending?.accountId ? (
+      {pending?.accountId && !isOwner && auth.status !== 'loading' ? (
         <PrimaryButton title="Sign in" size="small" variant="secondary" onPress={() => router.push('/sign-in')} />
       ) : null}
       {pending ? (
@@ -72,9 +77,11 @@ export function UnconfirmedOrderNotice({ navigation = 'push' }: UnconfirmedOrder
           <AppText variant="bodyStrong">We couldn&apos;t confirm your order</AppText>
           <AppText variant="caption" color="textSecondary">
             Your order for {itemCount} {itemCount === 1 ? 'item' : 'items'} to{' '}
-            {pending.request.customer.fullName} may already have been placed. {pending.accountId
-              ? 'Sign in to the original account and retry to check safely without creating a duplicate.'
-              : 'This earlier guest submission cannot be retried now that sign-in is required. Contact the shop to confirm its outcome.'} You can&apos;t place a new order until this is confirmed.
+            {pending.request.customer.fullName} may already have been placed. {isOwner
+              ? 'Retry to check safely without creating a duplicate.'
+              : pending.accountId
+                ? 'Sign in to the original account and retry to check safely without creating a duplicate.'
+                : 'This earlier guest submission cannot be retried now that sign-in is required. Contact the shop to confirm its outcome.'} You can&apos;t place a new order until this is confirmed.
           </AppText>
         </>
       ) : null}
