@@ -92,6 +92,15 @@ export const SERVER_CODE_CATEGORY: Readonly<Record<string, ErrorCategory>> = {
   REASON_REQUIRED: 'BUSINESS_REFUSAL',
   INVENTORY_MISMATCH: 'BUSINESS_REFUSAL',
   STOCK_NOT_RECEIVED: 'BUSINESS_REFUSAL',
+  // The delivery code and the open-box check: the server's words say what to do next (send a new one, wait, call the shop).
+  VERIFICATION_REQUIRED: 'BUSINESS_REFUSAL',
+  VERIFICATION_CODE_INVALID: 'BUSINESS_REFUSAL',
+  VERIFICATION_CODE_EXPIRED: 'BUSINESS_REFUSAL',
+  VERIFICATION_LOCKED: 'BUSINESS_REFUSAL',
+  VERIFICATION_RESEND_TOO_SOON: 'BUSINESS_REFUSAL',
+  OPEN_BOX_CHECK_REQUIRED: 'BUSINESS_REFUSAL',
+  // The shop's own: refused goods wait to be checked.
+  GOODS_NEED_CHECKING: 'BUSINESS_REFUSAL',
   // Sent to the shop with "Send to the shop": never applied after that.
   OPERATION_REPORTED: 'BUSINESS_REFUSAL',
   // The shop's own answers when it closes such an update; a rider never gets them.
