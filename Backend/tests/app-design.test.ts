@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { deliveryPincode, isPincode, parsePincode } from '../../App/BuyNest/src/features/delivery/delivery-pincode.js';
-import { paymentDisplay } from '../../App/BuyNest/src/features/orders/order-status.js';
+import { paymentDisplay } from '../../App/BuyNest/src/features/orders/payment-status.js';
 import { addRecentSearch, MAX_RECENT_SEARCHES, parseRecentSearches } from '../../App/BuyNest/src/features/search/recent-searches.js';
 
 describe('customer app: payment wording', () => {

@@ -1,5 +1,6 @@
 import { StatusBadge } from '@/components/ui/status-badge';
-import { ORDER_STATUS_DISPLAY, paymentDisplay } from '@/features/orders/order-status';
+import { ORDER_STATUS_DISPLAY } from '@/features/orders/order-status';
+import { paymentDisplay } from '@/features/orders/payment-status';
 import type { Order, OrderStatus } from '@/types/order';
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
