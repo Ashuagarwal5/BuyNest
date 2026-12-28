@@ -34,7 +34,7 @@ export function CartSummary({ subtotal, hasIssues, onCheckout }: CartSummaryProp
           Some items need attention. Reduce the quantity or remove them to continue.
         </AppText>
       ) : null}
-      <PrimaryButton title="Proceed to Checkout" disabled={hasIssues} onPress={onCheckout} />
+      <PrimaryButton title="Proceed to checkout" disabled={hasIssues} onPress={onCheckout} />
     </View>
   );
 }

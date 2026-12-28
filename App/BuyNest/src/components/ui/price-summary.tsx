@@ -23,7 +23,7 @@ export function PriceSummary({ totals, couponCode }: PriceSummaryProps) {
         <AppText>{formatCurrency(totals.subtotal)}</AppText>
       </View>
       <View style={styles.row}>
-        <AppText color="textSecondary">Delivery Charge</AppText>
+        <AppText color="textSecondary">Delivery charge</AppText>
         <AppText color={totals.deliveryCharge === 0 ? 'success' : 'text'}>
           {totals.deliveryCharge === 0 ? 'Free' : formatCurrency(totals.deliveryCharge)}
         </AppText>
@@ -35,7 +35,7 @@ export function PriceSummary({ totals, couponCode }: PriceSummaryProps) {
         </View>
       ) : null}
       <View style={[styles.row, styles.totalRow, { borderColor: theme.border }]}>
-        <AppText variant="bodyStrong">Grand Total</AppText>
+        <AppText variant="bodyStrong">Grand total</AppText>
         <AppText variant="heading">{formatCurrency(totals.grandTotal)}</AppText>
       </View>
     </View>

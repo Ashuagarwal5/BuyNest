@@ -2,6 +2,7 @@ import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { AppText } from '@/components/ui/app-text';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
 import { PrimaryButton } from '@/components/ui/primary-button';
@@ -27,10 +28,13 @@ function MyReviews({ token }: { token: string }) {
   });
   if (query.status === 'loading') return <LoadingState />;
   if (query.status === 'error') return <ErrorState error={query.error} onRetry={query.reload} />;
-  return <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} refreshControl={<RefreshControl refreshing={query.isRefreshing} onRefresh={query.reload} />}>
+  const { totalPages } = query.data.pagination;
+  const isEmpty = !query.data.items.length;
+  return <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 16, gap: 16 }} refreshControl={<RefreshControl refreshing={query.isRefreshing} onRefresh={query.reload} />}>
     {!query.data.policy.enabled && <AppText>Product reviews are currently disabled. Your submitted reviews are still available here.</AppText>}
-    {!query.data.items.length && <AppText color="textSecondary">No reviews on this page. Open a product to share your experience.</AppText>}
+    {isEmpty && page === 1 && <EmptyState icon="star" title="No reviews yet" message="After an order is delivered, open the product to review it." actionLabel="See my orders" onAction={() => router.navigate('/orders')} />}
+    {isEmpty && page > 1 && <AppText color="textSecondary">There are no more reviews here.</AppText>}
     {query.data.items.map((review) => <View key={review.id} style={{ gap: 12 }}><AppText variant="bodyStrong">{review.productName}</AppText><ReviewCard review={review}><AppText variant="captionStrong">Status: {review.status}</AppText>{review.moderationNote && <AppText color="textSecondary">Shop note: {review.moderationNote}</AppText>}{review.canEdit && <PrimaryButton title="Edit review" variant="secondary" onPress={() => router.push({ pathname: '/review/[productId]', params: { productId: review.productId } })} />}{review.canDelete && <DeleteReviewButton token={token} id={review.id} onDeleted={query.reload} />}</ReviewCard></View>)}
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><PrimaryButton title="Previous" size="small" variant="secondary" disabled={page <= 1} onPress={() => setPage(page - 1)} /><AppText variant="caption">{page} / {Math.max(1, query.data.pagination.totalPages)}</AppText><PrimaryButton title="Next" size="small" variant="secondary" disabled={page >= query.data.pagination.totalPages} onPress={() => setPage(page + 1)} /></View>
+    {(totalPages > 1 || page > 1) && <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><PrimaryButton title="Previous" size="small" variant="secondary" disabled={page <= 1} onPress={() => setPage(page - 1)} /><AppText variant="caption">{page} / {Math.max(page, totalPages)}</AppText><PrimaryButton title="Next" size="small" variant="secondary" disabled={page >= totalPages} onPress={() => setPage(page + 1)} /></View>}
   </ScrollView>;
 }

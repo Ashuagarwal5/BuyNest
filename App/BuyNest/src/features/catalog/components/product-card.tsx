@@ -162,7 +162,7 @@ export function ProductCard({ product, style }: ProductCardProps) {
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Add ${product.name} to cart`}
+            accessibilityLabel={`Add ${product.name} to bag`}
             onPress={() => addItem(product)}
             disabled={!canAdd}
             hitSlop={Spacing.one}

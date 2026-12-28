@@ -172,7 +172,7 @@ function SignInOptions({ config }: { config: AuthConfig }) {
             <View style={cardStyle}>
               <Icon name="info" size={28} color="primary" />
               <AppText variant="heading">Sign-in is unavailable</AppText>
-              <AppText color="textSecondary">Please try again later. You can keep browsing and adding items to your cart.</AppText>
+              <AppText color="textSecondary">Please try again later. You can keep browsing and adding items to your bag.</AppText>
             </View>
           ) : config.emailEnabled ? (
             <View style={cardStyle}>

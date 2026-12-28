@@ -53,7 +53,7 @@ export function SavedAddressPicker({
   );
 
   return (
-    <SectionCard title="Deliver To">
+    <SectionCard title="Deliver to">
       <View accessibilityRole="radiogroup" style={styles.list}>
         {addresses.map((address) =>
           row(

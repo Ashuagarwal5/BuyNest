@@ -56,12 +56,13 @@ export default function TabsLayout() {
           borderTopLeftRadius: Radius.xlarge - 4,
           borderTopRightRadius: Radius.xlarge - 4,
           // Explicit height: the pill and label need room above the system gesture area.
-          height: 68 + insets.bottom,
+          height: 72 + insets.bottom,
           paddingTop: 8,
           paddingBottom: 8 + insets.bottom,
           ...Shadows.floating,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600', marginBottom: 2 },
+        // Room for the tail of the "g" in "Bag".
+        tabBarLabelStyle: { fontSize: 11, lineHeight: 15, fontWeight: '600' },
         headerTitleStyle: { fontWeight: '700', color: theme.text },
         headerShadowVisible: false,
         tabBarBadgeStyle: { backgroundColor: theme.accent, color: theme.textOnPrimary },
@@ -74,7 +75,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="cart"
         options={{
-          title: 'Cart',
+          title: 'Bag',
           tabBarIcon: tabIcon('cart', theme),
           tabBarBadge: itemCount > 0 ? itemCount : undefined,
         }}

@@ -17,7 +17,7 @@ import { OrderTimeline } from '@/features/orders/components/order-timeline';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/features/orders/components/status-badges';
 import { useOrders } from '@/features/orders/order-context';
 import { OrderReturnsSection, useOrderReturns } from '@/features/returns/order-returns-section';
-import { mayBeCancellable, PAYMENT_METHOD_DISPLAY } from '@/features/orders/order-status';
+import { mayBeCancellable, PAYMENT_METHOD_DISPLAY, paymentDisplay } from '@/features/orders/order-status';
 import { type TrackedOrderView, useTrackedOrder } from '@/features/orders/use-tracked-order';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDateTime } from '@/utils/date';
@@ -35,7 +35,7 @@ export function OrderDetailScreen() {
 
   return (
     <Screen edges={SCREEN_EDGES}>
-      <Stack.Screen options={{ title: 'Order Details' }} />
+      <Stack.Screen options={{ title: 'Order details' }} />
       {view.status === 'loading' ? (
         <LoadingState />
       ) : view.status === 'error' ? (
@@ -80,7 +80,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
 
   return (
     <Screen edges={SCREEN_EDGES}>
-      <Stack.Screen options={{ title: 'Order Details' }} />
+      <Stack.Screen options={{ title: 'Order details' }} />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
@@ -104,7 +104,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
           <OrderStatusBadge status={order.orderStatus} />
         </SectionCard>
 
-        <SectionCard title="Order Status">
+        <SectionCard title="Order status">
           <OrderTimeline status={order.orderStatus} history={order.statusHistory} cancelledBy={order.cancelledBy} />
         </SectionCard>
 
@@ -122,22 +122,26 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
           ))}
         </SectionCard>
 
-        <SectionCard title="Price Details">
+        <SectionCard title="Price details">
           <PriceSummary totals={order} couponCode={order.couponCode} />
         </SectionCard>
 
         <SectionCard title="Payment">
-          <AppText>{PAYMENT_METHOD_DISPLAY[order.paymentMethod].label}</AppText>
-          <PaymentStatusBadge status={order.paymentStatus} />
+          <AppText>
+            {paymentDisplay(order.paymentStatus, order.orderStatus)
+              ? PAYMENT_METHOD_DISPLAY[order.paymentMethod].label
+              : 'Nothing to pay'}
+          </AppText>
+          <PaymentStatusBadge order={order} />
         </SectionCard>
 
         <OrderReturnsSection orderNumber={order.orderNumber} returns={returns} />
 
-        <SectionCard title="Delivery Address">
+        <SectionCard title="Delivery address">
           <OrderAddress recipientName={order.customerName} address={order.deliveryAddress} />
         </SectionCard>
 
-        <SectionCard title="Customer Contact">
+        <SectionCard title="Customer contact">
           <View>
             <AppText>{order.customerName}</AppText>
             <AppText color="textSecondary">+91 {order.customerPhone}</AppText>
@@ -145,14 +149,14 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
         </SectionCard>
 
         {mayBeCancellable(order.orderStatus) ? (
-          <SectionCard title="Cancel Order">
+          <SectionCard title="Cancel order">
             {isConfirmingCancel ? (
               <>
                 <AppText color="textSecondary">Cancel this order? This cannot be undone.</AppText>
                 <View style={styles.cancelActions}>
                   <View style={styles.grow}>
                     <PrimaryButton
-                      title="Keep Order"
+                      title="Keep order"
                       variant="secondary"
                       disabled={isCancelling}
                       onPress={() => setIsConfirmingCancel(false)}
@@ -160,7 +164,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
                   </View>
                   <View style={styles.grow}>
                     <PrimaryButton
-                      title="Yes, Cancel"
+                      title="Yes, cancel"
                       variant="danger"
                       loading={isCancelling}
                       onPress={handleCancel}
@@ -174,7 +178,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
                   You can cancel until the shop confirms your order.
                 </AppText>
                 <PrimaryButton
-                  title="Cancel Order"
+                  title="Cancel order"
                   variant="danger"
                   onPress={() => setIsConfirmingCancel(true)}
                 />

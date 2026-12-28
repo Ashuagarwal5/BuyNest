@@ -36,7 +36,7 @@ export function CartScreen() {
       <Screen edges={['left', 'right']}>
         <EmptyState
           icon="cart"
-          title="Your cart is empty"
+          title="Your bag is empty"
           message="Add stationery, toys, gifts and more to get started."
           actionLabel="Start shopping"
           onAction={() => router.navigate('/')}
@@ -64,7 +64,7 @@ export function CartScreen() {
                 hitSlop={Spacing.three}
                 style={({ pressed }) => pressed && styles.pressed}>
                 <AppText variant="captionStrong" color="danger">
-                  Clear cart
+                  Clear bag
                 </AppText>
               </Pressable>
             </View>

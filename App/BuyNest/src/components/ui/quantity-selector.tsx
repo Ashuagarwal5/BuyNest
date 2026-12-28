@@ -52,7 +52,7 @@ export function QuantitySelector({
   return (
     <View style={[styles.container, { borderColor: theme.primary, backgroundColor: theme.primarySoft }]}>
       {decrementRemoves
-        ? renderButton('delete', 'Remove from cart', onDecrement, canDecrement)
+        ? renderButton('delete', 'Remove from bag', onDecrement, canDecrement)
         : renderButton('remove', 'Decrease quantity', onDecrement, canDecrement)}
       <AppText
         variant={size === 'medium' ? 'bodyStrong' : 'captionStrong'}

@@ -11,6 +11,7 @@ import { SearchBar } from '@/components/ui/search-bar';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { CategoryCard } from '@/features/catalog/components/category-card';
+import { DeliverToButton } from '@/features/home/components/deliver-to-button';
 import { ProductRail } from '@/features/home/components/product-rail';
 import { HeroCarousel } from '@/features/home/components/hero-carousel';
 import { useApiData } from '@/hooks/use-api-data';
@@ -63,15 +64,7 @@ export function HomeScreen() {
             DoorKart
           </AppText>
         </View>
-        <View style={[styles.delivery, { backgroundColor: theme.primarySoft }]}>
-          <Icon name="location" size={18} color="primary" />
-          <View>
-            <AppText variant="overline" color="textSecondary" style={styles.deliveringTo}>
-              Delivering to
-            </AppText>
-            <AppText variant="captionStrong" color="primary">Your local area</AppText>
-          </View>
-        </View>
+        <DeliverToButton />
       </View>
 
       <SearchBar
@@ -140,7 +133,7 @@ export function HomeScreen() {
           onViewAll={() => router.push({ pathname: '/collection/[kind]', params: { kind: 'popular' } })}
         />
         <ProductRail
-          title="New Arrivals"
+          title="New arrivals"
           products={newArrivals}
           onViewAll={() => router.push({ pathname: '/collection/[kind]', params: { kind: 'new' } })}
         />
@@ -188,10 +181,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 28,
   },
-  deliveringTo: {
-    fontSize: 10,
-    lineHeight: 12,
-  },
   serviceIcon: {
     width: 36,
     height: 36,
@@ -215,14 +204,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.three,
-  },
-  delivery: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radius.pill,
   },
   section: {
     gap: Spacing.three,
