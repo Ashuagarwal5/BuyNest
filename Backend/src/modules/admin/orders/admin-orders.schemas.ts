@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { OrderStatus, PaymentStatus } from '../../../generated/prisma/client.js';
+import { DeliveryAssistReason, OpenBoxReason, OrderStatus, PaymentStatus } from '../../../generated/prisma/client.js';
 import { paginationQuery, searchText, shopDay } from '../../../lib/pagination.js';
 
 /** Optional free text: blank becomes null so the database never stores empty strings. */
@@ -28,6 +28,8 @@ export const listOrdersQuerySchema = z
     pincode: searchText,
     /** A rider's deliveries, or "none" for orders no rider has yet. */
     riderId: z.string().trim().min(1).max(100).optional(),
+    /** Only orders whose refused open-box goods still need checking. */
+    goodsNeedChecking: z.literal('true').optional(),
     /** First and last shop day (IST), YYYY-MM-DD, both inclusive. */
     from: shopDay.optional(),
     to: shopDay.optional(),
@@ -43,7 +45,13 @@ export const changeOrderStatusBodySchema = z
   .strictObject({
     status: z.enum(OrderStatus),
     note: optionalNote,
+    /** With DELIVERED, for an order with open-box items: the customer looked at them and accepts them. */
+    openBoxAccepted: z.literal(true).optional(),
+    /** With DELIVERY_FAILED: the customer refused open-box items, so they need checking when they are back. */
+    openBoxReason: z.enum(OpenBoxReason).optional(),
   })
+  .refine((body) => body.openBoxAccepted === undefined || body.status === 'DELIVERED', { message: 'Only when marking an order delivered', path: ['openBoxAccepted'] })
+  .refine((body) => body.openBoxReason === undefined || body.status === 'DELIVERY_FAILED', { message: 'Only when a delivery failed', path: ['openBoxReason'] })
   // A failed delivery always says why: it decides whether to send the order again or cancel it.
   .refine((body) => body.status !== 'DELIVERY_FAILED' || (body.note ?? '').trim().length >= 5, {
     message: 'Say what happened (at least 5 characters).',
@@ -53,6 +61,30 @@ export const changeOrderStatusBodySchema = z
 /** How the address was confirmed ("Called the customer; pin is at the blue gate"). */
 export const locationCheckBodySchema = z.strictObject({
   note: z.string().trim().min(5, 'Say how the address was confirmed (at least 5 characters).').max(300),
+});
+
+/** The six digits the customer read out. */
+export const deliveryCodeBodySchema = z.strictObject({
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6 digits of the code.'),
+});
+
+/** Shop help: staff confirmed the delivery with the customer by phone, instead of the code. */
+export const deliveryAssistBodySchema = z.strictObject({
+  /** Ticked by staff: they spoke to the customer on the number saved on the order. */
+  spokeToCustomer: z.literal(true, 'Confirm that you spoke to the customer on the saved number.'),
+  reason: z.enum(DeliveryAssistReason),
+  note: z.string().trim().min(5, 'Say what the customer confirmed (at least 5 characters).').max(300),
+});
+
+/** Refused open-box goods, checked: per item how many are fine and how many are damaged, and what happens to the order. */
+export const goodsCheckBodySchema = z.strictObject({
+  decision: z.enum(['KEEP', 'CANCEL']),
+  items: z.array(z.strictObject({
+    productId: z.string().trim().min(1).max(100),
+    backToStock: z.number().int().min(0).max(2_147_483_647),
+    writeOff: z.number().int().min(0).max(2_147_483_647),
+  })).min(1).max(500),
+  note: z.string().trim().min(5, 'Say what you found (at least 5 characters).').max(300),
 });
 
 /** A correction with its required reason (undoing a cash collection). */

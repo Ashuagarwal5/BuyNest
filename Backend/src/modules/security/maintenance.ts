@@ -1,11 +1,12 @@
 import { sweepExpiredRateLimits } from '../../lib/rate-limit-store.js';
 import { describeError } from '../../lib/safe-log.js';
+import { sweepDeliveryCodes } from '../delivery/delivery-verification.service.js';
 import { sweepSecurityAudit } from './audit.service.js';
 
 /**
- * Background housekeeping for the security tables: expired rate-limit counters every 10 minutes, and
- * audit entries past their retention once a day. Safe with several instances: each sweep is a single
- * idempotent DELETE. A failed sweep is reported and retried on the next run; it never stops the API.
+ * Background housekeeping for the security tables: expired rate-limit counters and the readable copy of
+ * delivery codes that ran out every 10 minutes, and audit entries past their retention once a day. Safe
+ * with several instances: each sweep is a single idempotent statement. A failed sweep is reported and retried on the next run; it never stops the API.
  */
 
 const RATE_LIMIT_SWEEP_MS = 10 * 60 * 1000;
@@ -23,8 +24,10 @@ async function run(name: string, sweep: () => Promise<number>) {
 
 export function startSecurityMaintenance(): void {
   void run('expired rate limits', sweepExpiredRateLimits);
+  void run('expired delivery codes', () => sweepDeliveryCodes());
   void run('audit retention', () => sweepSecurityAudit());
   timers.push(setInterval(() => void run('expired rate limits', sweepExpiredRateLimits), RATE_LIMIT_SWEEP_MS).unref());
+  timers.push(setInterval(() => void run('expired delivery codes', () => sweepDeliveryCodes()), RATE_LIMIT_SWEEP_MS).unref());
   timers.push(setInterval(() => void run('audit retention', () => sweepSecurityAudit()), AUDIT_SWEEP_MS).unref());
 }
 

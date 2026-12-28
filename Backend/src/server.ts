@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { describeEnvironment, env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { startNotificationWorker, stopNotificationWorker } from './modules/notifications/dispatcher.js';
+import { deliveryCodeEmailsSettled } from './modules/delivery/delivery-verification.service.js';
 import { startSecurityMaintenance, stopSecurityMaintenance } from './modules/security/maintenance.js';
 import { startAutoCancel, stopAutoCancel } from './modules/orders/auto-cancel.js';
 import { startStockAlerts, stopStockAlerts } from './modules/stock-alerts/stock-alert-worker.js';
@@ -52,6 +53,7 @@ function shutdown(signal: string): void {
   stopStockAlerts();
 
   server.close(async () => {
+    await deliveryCodeEmailsSettled();
     await prisma.$disconnect();
     process.exit(0);
   });

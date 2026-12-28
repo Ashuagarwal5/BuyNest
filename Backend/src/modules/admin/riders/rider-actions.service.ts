@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { conflict, notFound, unprocessable } from '../../../lib/errors.js';
+import type { OpenBoxReason } from '../../../generated/prisma/client.js';
+import { AppError, conflict, notFound, unprocessable } from '../../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
+import { readVerification, sendDeliveryCode, verifyDeliveryCode, type VerificationGuard } from '../../delivery/delivery-verification.service.js';
 import type { StatusRequestKey } from '../../orders/order-lifecycle.js';
 import type { AdminContext } from '../auth/session.js';
 import { changeOrderStatusInTx } from '../orders/admin-orders.service.js';
@@ -36,12 +38,15 @@ type Keys = { requestId?: string | undefined; attemptKey?: string | undefined };
 const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 const notOnYourList = () => notFound('ORDER_NOT_FOUND', 'This order is not on your list.');
 
-/** What a rider order action asked for. The attempt key is a precondition, not content, so it is left out. */
-function fingerprint(action: RiderOrderAction, orderId: string, riderId: string, body: Record<string, string | number>) {
+/**
+ * What a rider order action asked for. The attempt key is a precondition, not content, so it is left out. Fields added
+ * later go in only when sent, so a request made before they existed still has the same fingerprint.
+ */
+function fingerprint(action: RiderOrderAction, orderId: string, riderId: string, body: Record<string, string | number | boolean>) {
   return createHash('sha256').update(JSON.stringify({ action, orderId, riderId, body })).digest('hex');
 }
 
-function requestKey(requestId: string | undefined, action: RiderOrderAction, orderId: string, riderId: string, body: Record<string, string | number>) {
+function requestKey(requestId: string | undefined, action: RiderOrderAction, orderId: string, riderId: string, body: Record<string, string | number | boolean>) {
   return requestId ? { requestId, fingerprint: fingerprint(action, orderId, riderId, body) } : undefined;
 }
 
@@ -124,6 +129,33 @@ async function orderAnswer(orderId: string, rider: AdminContext, outcome: Action
   };
 }
 
+/** The rider's own delivery, unchanged since they loaded it. */
+const ownDelivery = (rider: AdminContext, attemptKey: string | undefined): VerificationGuard => async (tx, order) => {
+  if (order.riderId !== rider.id) throw notOnYourList();
+  await checkDeliveryAttempt(tx, order, attemptKey);
+};
+
+/** At the door: the customer is sent their delivery code (or the same one again). */
+export const sendCode = (orderId: string, input: { attemptKey?: string | undefined }, rider: AdminContext) =>
+  hidingUnknownOrders(sendDeliveryCode(orderId, ownDelivery(rider, input.attemptKey)));
+
+/** The code the customer read out. */
+export const checkCode = (orderId: string, input: { code: string; attemptKey?: string | undefined }, rider: AdminContext) =>
+  hidingUnknownOrders(verifyDeliveryCode(orderId, input.code, rider, ownDelivery(rider, input.attemptKey)));
+
+/** Where the code of the rider's own delivery stands, for example after the shop helped. */
+export const codeState = (orderId: string, rider: AdminContext) =>
+  hidingUnknownOrders(readVerification(orderId, (order) => { if (order.riderId !== rider.id) throw notOnYourList(); }));
+
+/** An order that does not exist gets the same answer as one of another rider. */
+async function hidingUnknownOrders<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw error instanceof AppError && error.code === 'ORDER_NOT_FOUND' ? notOnYourList() : error;
+  }
+}
+
 /** "I'm leaving with it": a packed order goes out for delivery. */
 export async function startDelivery(orderId: string, input: Keys, rider: AdminContext) {
   const request = requestKey(input.requestId, 'START', orderId, rider.id, {});
@@ -149,9 +181,15 @@ export async function startDelivery(orderId: string, input: Keys, rider: AdminCo
  * Delivered, with the cash taken at the door (0 when nothing was taken, for example a prepaid order).
  * Delivery and cash are saved together or not at all. Less than the amount due is allowed; the rest stays due.
  */
-export async function markDelivered(orderId: string, input: { requestId: string; cashCollectedPaise: number; attemptKey?: string | undefined }, rider: AdminContext) {
+export async function markDelivered(
+  orderId: string,
+  input: { requestId: string; cashCollectedPaise: number; openBoxAccepted?: true | undefined; attemptKey?: string | undefined },
+  rider: AdminContext,
+) {
   const paymentKey = `rider-delivered:${input.requestId}`;
-  const request = requestKey(input.requestId, 'DELIVERED', orderId, rider.id, { cashCollectedPaise: input.cashCollectedPaise })!;
+  const request = requestKey(input.requestId, 'DELIVERED', orderId, rider.id, {
+    cashCollectedPaise: input.cashCollectedPaise, ...(input.openBoxAccepted ? { openBoxAccepted: true } : {}),
+  })!;
   const outcome: ActionOutcome = { result: 'APPLIED', appliedAt: new Date() };
   await prisma.$transaction(async (tx) => {
     const { order, replayedAt } = await openOrderAction(tx, orderId, rider, request);
@@ -173,7 +211,7 @@ export async function markDelivered(orderId: string, input: { requestId: string;
     if (input.cashCollectedPaise > due) {
       throw unprocessable('PAYMENT_NOT_ALLOWED', `Only ${rupees(due)} is due on this order.`, { duePaise: due });
     }
-    await changeOrderStatusInTx(tx, order.id, 'DELIVERED', null, rider, storedKey(request));
+    await changeOrderStatusInTx(tx, order.id, 'DELIVERED', null, rider, storedKey(request), { openBoxAccepted: input.openBoxAccepted });
     if (input.cashCollectedPaise > 0) {
       await receivePaymentInTx(tx, order.id, {
         requestId: paymentKey, method: 'CASH', amountPaise: input.cashCollectedPaise, collectedByRiderId: rider.id, note: 'Collected at the door',
@@ -186,8 +224,10 @@ export async function markDelivered(orderId: string, input: { requestId: string;
 }
 
 /** The delivery did not happen, with the reason. The goods come back and the order can go out again. */
-export async function markDeliveryFailed(orderId: string, input: { reason: string } & Keys, rider: AdminContext) {
-  const request = requestKey(input.requestId, 'FAILED', orderId, rider.id, { reason: input.reason });
+export async function markDeliveryFailed(orderId: string, input: { reason: string; openBoxReason?: OpenBoxReason | undefined } & Keys, rider: AdminContext) {
+  const request = requestKey(input.requestId, 'FAILED', orderId, rider.id, {
+    reason: input.reason, ...(input.openBoxReason ? { openBoxReason: input.openBoxReason } : {}),
+  });
   const outcome: ActionOutcome = { result: 'APPLIED', appliedAt: new Date() };
   await prisma.$transaction(async (tx) => {
     const { order, replayedAt } = await openOrderAction(tx, orderId, rider, request);
@@ -202,7 +242,7 @@ export async function markDeliveryFailed(orderId: string, input: { reason: strin
     if (order.orderStatus !== 'OUT_FOR_DELIVERY') {
       throw conflict('INVALID_ORDER_TRANSITION', 'Only a delivery that is on its way can be marked as failed.', { from: order.orderStatus });
     }
-    await changeOrderStatusInTx(tx, order.id, 'DELIVERY_FAILED', input.reason, rider, storedKey(request));
+    await changeOrderStatusInTx(tx, order.id, 'DELIVERY_FAILED', input.reason, rider, storedKey(request), { openBoxReason: input.openBoxReason });
     outcome.appliedAt = await appliedAtOf(tx, request);
     return outcome;
   });

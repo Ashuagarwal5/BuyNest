@@ -21,6 +21,7 @@ import { emitAccountDetailsChanged } from '../notifications/emitters.js';
 import { accountReviewsRouter } from '../reviews/reviews.routes.js';
 import { accountStockAlertsRouter } from '../stock-alerts/stock-alerts.routes.js';
 import { accountWishlistRouter } from '../wishlist/wishlist.routes.js';
+import { customerDeliveryCode } from '../delivery/delivery-verification.service.js';
 import { lockAccountEmail } from './account-lock.js';
 import { accountEmailSchema, accountMobileSchema, registrationBodySchema } from './accounts.schemas.js';
 import { linkGoogleAccount, signInWithGoogle } from './google.service.js';
@@ -137,6 +138,13 @@ accountRouter.get('/orders/:orderNumber', async (req, res) => {
   sendSuccess(res, await getAccountOrder(getAccount(res).id, orderNumber));
 });
 
+/** The customer's own delivery code while their order is at the door. Kept apart from the order, and never cached. */
+accountRouter.get('/orders/:orderNumber/delivery-code', async (req, res) => {
+  const { orderNumber } = orderNumberParamsSchema.parse(req.params);
+  res.set('Cache-Control', 'no-store');
+  sendSuccess(res, await customerDeliveryCode(getAccount(res).id, orderNumber));
+});
+
 accountRouter.post('/orders/:orderNumber/cancel', async (req, res) => {
   const { orderNumber } = orderNumberParamsSchema.parse(req.params);
   sendSuccess(res, await cancelAccountOrder(getAccount(res).id, orderNumber));
@@ -168,6 +176,8 @@ accountRouter.delete('/me', async (_req, res) => {
   await prisma.$transaction(async (tx) => {
     await lockAccountEmail(tx, account.email);
     await tx.emailOtp.deleteMany({ where: { email: account.email } });
+    // Nobody can read these codes any more. A delivery already verified stays so, for the rider to finish.
+    await tx.deliveryVerification.updateMany({ where: { accountId: account.id, status: 'ACTIVE' }, data: { status: 'RETIRED', codeEncrypted: null } });
     await tx.account.delete({ where: { id: account.id } });
   });
   sendSuccess(res, { deleted: true });

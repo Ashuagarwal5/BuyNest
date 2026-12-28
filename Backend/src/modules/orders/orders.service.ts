@@ -50,6 +50,8 @@ function toPublicOrder(order: OrderWithRelations) {
     deliveryAreaId: order.deliveryAreaId,
     // PENDING: the shop calls to confirm the address before the order can go ahead.
     locationCheck: order.locationCheck,
+    // The person at the door will ask for a code. The code is only on GET /account/orders/:orderNumber/delivery-code.
+    usesDeliveryCode: order.orderStatus === 'OUT_FOR_DELIVERY' && order.deliveryCodeRule !== null && order.accountId !== null,
     items: order.items.map((item) => ({
       id: item.id,
       variantId: item.variantId,
@@ -66,6 +68,8 @@ function toPublicOrder(order: OrderWithRelations) {
       isReturnable: item.isReturnable,
       returnWindowDays: item.returnWindowDays,
       deliveryChargeMode: item.deliveryChargeMode,
+      // The customer may look at this item at the door before accepting it.
+      openBox: item.openBoxPromised === true,
     })),
     subtotalPaise: order.subtotalPaise,
     deliveryChargePaise: order.deliveryChargePaise,

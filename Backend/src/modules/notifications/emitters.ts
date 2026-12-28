@@ -138,6 +138,25 @@ function queueOrderHistoryEvent(tx: TransactionClient, orderId: string, status: 
 }
 
 /**
+ * The customer's delivery code was sent: their order is at the door. `verificationId` is the code's own row, so
+ * sending the same code again never notifies twice. The code itself is not part of the event.
+ */
+export function emitDeliveryCodeSent(tx: TransactionClient, orderId: string, verificationId: string) {
+  return safely(EVENT_KEYS.DELIVERY_CODE_SENT, async () => {
+    const snapshot = await orderSnapshot(tx, orderId);
+    if (!snapshot) return;
+    await enqueueNotificationEvent(tx, {
+      eventKey: EVENT_KEYS.DELIVERY_CODE_SENT,
+      dedupKey: `delivery-code:${verificationId}`,
+      accountId: snapshot.accountId,
+      entityType: 'ORDER',
+      entityId: snapshot.orderId,
+      context: snapshot.context,
+    });
+  });
+}
+
+/**
  * Cash recorded as collected by mistake was set back to pending. `historyId` is the
  * PaymentStatusHistory row of the correction. Its note is the shop's own and is not included.
  */

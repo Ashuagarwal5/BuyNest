@@ -46,6 +46,7 @@ const staffSelect = {
   role: true,
   isActive: true,
   canCheckLocations: true,
+  canVerifyDeliveries: true,
   lastLoginAt: true,
   createdAt: true,
 } as const;
@@ -71,9 +72,14 @@ const updateBodySchema = z
     isActive: z.boolean().optional(),
     /** May confirm order addresses by phone (super admins always may). */
     canCheckLocations: z.boolean().optional(),
+    /** May confirm a delivery by phone when the customer's code cannot be used (super admins always may). */
+    canVerifyDeliveries: z.boolean().optional(),
     currentPassword: currentPasswordSchema.optional(),
   })
-  .refine((value) => value.name !== undefined || value.role !== undefined || value.isActive !== undefined || value.canCheckLocations !== undefined, 'Nothing to change.');
+  .refine((value) => [value.name, value.role, value.isActive, value.canCheckLocations, value.canVerifyDeliveries].some((field) => field !== undefined), 'Nothing to change.');
+
+/** The switches a super admin sets per staff member. */
+const PERMISSIONS = ['canCheckLocations', 'canVerifyDeliveries'] as const;
 
 const resetPasswordBodySchema = z.strictObject({ newPassword: passwordSchema, currentPassword: currentPasswordSchema.optional() });
 const unlockBodySchema = z.strictObject({ currentPassword: currentPasswordSchema.optional() });
@@ -170,7 +176,7 @@ adminStaffRouter.patch('/:id', passwordCheckLimiter, async (req, res) => {
   const { id } = idParamsSchema.parse(req.params);
   const body = updateBodySchema.parse(req.body);
   const actor = getAdmin(res);
-  const privileged = body.role !== undefined || body.isActive !== undefined || body.canCheckLocations !== undefined;
+  const privileged = body.role !== undefined || body.isActive !== undefined || PERMISSIONS.some((permission) => body[permission] !== undefined);
 
   // Changing your own role or active flag could lock the shop out of its own admin panel.
   if (id === actor.id && (body.role !== undefined || body.isActive !== undefined)) {
@@ -194,7 +200,7 @@ adminStaffRouter.patch('/:id', passwordCheckLimiter, async (req, res) => {
     }
     // A rider who still holds deliveries or pickups keeps them until they are moved to someone else,
     // so nothing is left with an account that can no longer sign in or see them.
-    const current = await tx.adminUser.findUnique({ where: { id }, select: { role: true, isActive: true, name: true, email: true, canCheckLocations: true } });
+    const current = await tx.adminUser.findUnique({ where: { id }, select: { role: true, isActive: true, name: true, email: true, canCheckLocations: true, canVerifyDeliveries: true } });
     const leavesRiderWork = current?.role === 'RIDER' && (body.isActive === false || (body.role !== undefined && body.role !== 'RIDER'));
     if (leavesRiderWork) {
       await tx.$queryRaw`SELECT "id" FROM "AdminUser" WHERE "id" = ${id} FOR UPDATE`;
@@ -215,6 +221,7 @@ adminStaffRouter.patch('/:id', passwordCheckLimiter, async (req, res) => {
         ...(body.role !== undefined ? { role: body.role } : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         ...(body.canCheckLocations !== undefined ? { canCheckLocations: body.canCheckLocations } : {}),
+        ...(body.canVerifyDeliveries !== undefined ? { canVerifyDeliveries: body.canVerifyDeliveries } : {}),
       },
     });
     if (count === 0) {
@@ -236,8 +243,11 @@ adminStaffRouter.patch('/:id', passwordCheckLimiter, async (req, res) => {
     if (switchedOff) {
       await recordSecurityEvent(tx, { action: 'STAFF_DEACTIVATED', actor, target, details: { role: after.role, signedOut: true }, req });
     }
-    if (current !== null && body.canCheckLocations !== undefined && body.canCheckLocations !== current.canCheckLocations) {
-      await recordSecurityEvent(tx, { action: 'STAFF_PERMISSION_CHANGED', actor, target, details: { permission: 'canCheckLocations', from: current.canCheckLocations, to: body.canCheckLocations }, req });
+    for (const permission of PERMISSIONS) {
+      const to = body[permission];
+      if (current !== null && to !== undefined && to !== current[permission]) {
+        await recordSecurityEvent(tx, { action: 'STAFF_PERMISSION_CHANGED', actor, target, details: { permission, from: current[permission], to }, req });
+      }
     }
     if (current !== null && body.isActive === true && !current.isActive) {
       await recordSecurityEvent(tx, { action: 'STAFF_REACTIVATED', actor, target, details: { role: after.role }, req });

@@ -81,12 +81,11 @@ describe('product settings in the admin API', () => {
     expect((await setProduct(id, { returnWindowDays: null })).body.data.returnWindowDays).toBeNull();
   });
 
-  it('shows customers the delivery and return terms, but not open-box yet', async () => {
+  it('shows customers the delivery and return terms, and no open-box promise while the shop has it off', async () => {
     const id = fixtures.products.notebook.id;
     await setProduct(id, { deliveryChargeMode: 'CUSTOM', deliveryChargePaise: 6000, returnWindowDays: 3, openBoxDelivery: true });
     const view = (await request(app).get(`/api/v1/products/${id}`)).body.data;
-    expect(view.policy).toEqual({ delivery: { mode: 'CUSTOM', chargePaise: 6000 }, returnable: true, returnDays: 3 });
-    expect(JSON.stringify(view)).not.toMatch(/openBox/i);
+    expect(view.policy).toEqual({ delivery: { mode: 'CUSTOM', chargePaise: 6000 }, returnable: true, returnDays: 3, openBox: false });
     await setProduct(id, { isReturnable: false });
     expect((await request(app).get(`/api/v1/products/${id}`)).body.data.policy.returnDays).toBeNull();
     // Without its own days, the shop's default (7) shows.

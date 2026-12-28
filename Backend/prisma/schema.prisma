@@ -241,6 +241,32 @@ enum LocationCheck {
   CHECKED
 }
 
+// Delivery code (Phase D). The shop's setting is copied onto the order when it goes out, so a later change of the
+// setting never makes an order on the road need a code. Null: went out while codes were off (or before they existed).
+enum DeliveryCodeRule {
+  OPTIONAL
+  REQUIRED
+}
+
+// How a delivery was verified: the customer's code, or staff who spoke to the customer by phone.
+enum DeliveryVerificationMethod {
+  CODE
+  SHOP_ASSISTED
+}
+
+enum OpenBoxOutcome {
+  ACCEPTED
+  REJECTED
+}
+
+enum OpenBoxReason {
+  DAMAGED
+  WRONG_ITEM
+  MISSING_PARTS
+  WRONG_QUANTITY
+  REFUSED
+}
+
 model Order {
   id                 String  @id @default(cuid())
   orderNumber        String  @unique
@@ -313,6 +339,15 @@ model Order {
   riderId            String?
   riderAssignedAt    DateTime?
 
+  // Delivery code and open-box check of the current trip; set again each time the order goes out.
+  deliveryCodeRule   DeliveryCodeRule?
+  // How the delivery was verified; null when it was delivered without a code.
+  deliveryVerifiedBy DeliveryVerificationMethod?
+  openBoxOutcome     OpenBoxOutcome?
+  openBoxReason      OpenBoxReason?
+  // Refused open-box goods came back: staff must check them before the order goes out again or is cancelled.
+  goodsNeedChecking  Boolean   @default(false)
+
   customer              Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
   account               Account?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
   deliveryArea          DeliveryArea           @relation(fields: [deliveryAreaId], references: [id], onDelete: Restrict)
@@ -324,6 +359,7 @@ model Order {
   riderAssignments      RiderAssignment[]
   riderCashEntries      RiderCashEntry[]
   phoneUpdates          RiderOperationSettlement[]
+  deliveryVerifications DeliveryVerification[]
   returnCases           ReturnCase[]
   inventoryTransactions InventoryTransaction[]
   coupon                Coupon?                @relation(fields: [couponId], references: [id], onDelete: Restrict)
@@ -336,6 +372,77 @@ model Order {
   @@index([createdAt])
   @@index([deliveredAt])
   @@index([paymentCollectedAt])
+}
+
+enum DeliveryVerificationStatus {
+  // The code was sent and can be used.
+  ACTIVE
+  // Checked (or confirmed by the shop); waiting for Delivered.
+  VERIFIED
+  // Spent by the delivery it belongs to.
+  USED
+  // Ran out of time or of tries.
+  EXPIRED
+  // No longer fits the order: another trip or rider, or money was given back since.
+  RETIRED
+}
+
+enum DeliveryCodeEmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// Why staff verified a delivery by phone instead of with the code.
+enum DeliveryAssistReason {
+  CODE_NOT_USABLE
+  NO_INTERNET
+  NO_ACCOUNT
+}
+
+// One delivery code, or one phone verification by the shop. It belongs to one trip of the order (tripKey: rider, status
+// changes and assignments, never payments). At most one ACTIVE or VERIFIED row per order (partial unique index), and
+// checks in the migration tie each status and method to its columns. The code itself is kept only as a keyed hash, plus
+// an encrypted copy the customer's own order page shows, which is removed as soon as the code is no longer ACTIVE.
+model DeliveryVerification {
+  id        String                     @id @default(cuid())
+  orderId   String
+  // The account that could see the code; null for a phone verification of an order without one.
+  accountId String?
+  // Null when no rider has the order (the owner delivers it).
+  riderId   String?
+  tripKey   String
+  method    DeliveryVerificationMethod
+  status    DeliveryVerificationStatus
+
+  codeHash      String?
+  codeEncrypted String?
+  wrongTries    Int                      @default(0)
+  sentCount     Int                      @default(0)
+  lastSentAt    DateTime?
+  emailStatus   DeliveryCodeEmailStatus?
+  // While ACTIVE: until when the code works. Once VERIFIED: until when Delivered may use it.
+  expiresAt     DateTime
+
+  verifiedAt          DateTime?
+  verifiedById        String?
+  verifiedByName      String?
+  // Refunds and reversals of the order when it was verified: one more makes the verification void.
+  correctionsAtVerify Int?
+  usedAt              DateTime?
+
+  assistReason DeliveryAssistReason?
+  assistNote   String?
+  createdAt    DateTime              @default(now())
+
+  order   Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account Account?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  rider   AdminUser? @relation(fields: [riderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@index([status, expiresAt])
+  @@index([method, verifiedAt])
+  @@index([accountId])
 }
 
 // Historical snapshot: name, SKU, image and price as they were when the order was placed.
@@ -652,6 +759,8 @@ model AdminUser {
   isActive     Boolean   @default(true)
   // May confirm an order's address by phone (Order.locationCheck). Super admins always may; set by a super admin.
   canCheckLocations Boolean @default(false)
+  // May verify a delivery by phone when the customer's code cannot be used. Super admins always may.
+  canVerifyDeliveries Boolean @default(false)
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -667,6 +776,7 @@ model AdminUser {
   cashCollected         OrderPayment[]         @relation("PaymentCollector")
   cashEntries           RiderCashEntry[]
   phoneUpdates          RiderOperationSettlement[]
+  deliveryVerifications DeliveryVerification[]
 }
 
 // What a rider owes the shop in cash, as permanent entries (a trigger refuses UPDATE and DELETE).
@@ -837,6 +947,7 @@ model Account {
   reviews Review[]
   wishlistItems WishlistItem[]
   stockAlerts StockAlert[]
+  deliveryVerifications DeliveryVerification[]
   deviceRegistrations DeviceRegistration[]
   notifications       Notification[]
   returnRequests      ReturnCase[]
@@ -1309,6 +1420,8 @@ enum SecurityAuditAction {
   NOTIFICATION_PROVIDER_CHANGED
   STAFF_PERMISSION_CHANGED
   LOCATION_CHECKED
+  DELIVERY_VERIFICATION_ASSISTED
+  GOODS_CHECKED
 }
 
 /**

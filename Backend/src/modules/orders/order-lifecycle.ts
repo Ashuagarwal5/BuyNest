@@ -12,7 +12,7 @@ import { physicalLines } from '../catalog/product-offers.js';
  * delivered once enough stock has been added.
  */
 
-import type { OrderStatus } from '../../generated/prisma/client.js';
+import type { DeliveryCodeRule, DeliveryVerificationMethod, OpenBoxOutcome, OpenBoxReason, OrderStatus } from '../../generated/prisma/client.js';
 import { type AppError, conflict } from '../../lib/errors.js';
 import type { TransactionClient } from '../../lib/prisma.js';
 
@@ -51,7 +51,16 @@ export function statusesThatCanMoveTo(to: OrderStatus): OrderStatus[] {
 /** Cash can only be taken once the goods are with the customer or on their way. */
 export const CASH_COLLECTION_STATUSES: readonly OrderStatus[] = ['OUT_FOR_DELIVERY', 'DELIVERED'];
 
-type StatusChangeExtras = { cancelledAt?: Date; deliveredAt?: Date };
+/** Columns that change in the same UPDATE as the status: its time, and what the door check needs or found. */
+export type StatusChangeExtras = {
+  cancelledAt?: Date;
+  deliveredAt?: Date;
+  deliveryCodeRule?: DeliveryCodeRule | null;
+  deliveryVerifiedBy?: DeliveryVerificationMethod | null;
+  openBoxOutcome?: OpenBoxOutcome | null;
+  openBoxReason?: OpenBoxReason | null;
+  goodsNeedChecking?: boolean;
+};
 
 /**
  * Moves an order to `to`, but only if it is currently in one of `allowedFrom`. The check is

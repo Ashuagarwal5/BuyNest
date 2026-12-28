@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { OrderStatus } from '../../../generated/prisma/client.js';
 import { conflict, notFound, unprocessable } from '../../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
+import { retireVerifications, verificationState } from '../../delivery/delivery-verification.service.js';
 import { assertLocationChecked } from '../../delivery/location-check.js';
 import type { AdminContext } from '../auth/session.js';
 import { deliveryAttemptKeys, pickupAttemptKeys } from './rider-attempts.js';
@@ -102,6 +103,8 @@ export async function assignOrders(orderIds: string[], input: AssignInput, admin
         },
       });
       await tx.order.update({ where: { id: order.id }, data: { riderId: rider?.id ?? null, riderAssignedAt: rider ? new Date() : null } });
+      // A delivery code belongs to the rider it was sent for.
+      await retireVerifications(tx, [order.id]);
       changed += 1;
     }
     return { changed };
@@ -178,6 +181,9 @@ const CASH_RISK_FLAGS = new Set(['RISKY_COD', 'BLOCKED']);
  * `pinPincodeMismatch` (on a delivery, and in a pickup's `order`) is also yes or no only: the pincode the customer's
  * phone read from the map pin differs from the typed one, so the rider calls before going. The pin's own pincode
  * is never sent.
+ *
+ * `verification` says whether the delivery needs the customer's code and where it stands, never the code itself; null
+ * when no code applies. `openBox` marks items the customer may look at before accepting them.
  */
 export async function riderToday(riderId: string) {
   const [orders, pickups] = await Promise.all([
@@ -191,7 +197,8 @@ export async function riderToday(riderId: string) {
         deliveryInstructions: true, latitude: true, longitude: true, pinPincodeMismatch: true,
         grandTotalPaise: true, amountPaidPaise: true, paymentStatus: true, riderAssignedAt: true,
         customer: { select: { flag: true } },
-        items: { select: { productName: true, packLabel: true, quantity: true }, orderBy: { productName: 'asc' } },
+        items: { select: { productName: true, packLabel: true, quantity: true, openBoxPromised: true }, orderBy: { productName: 'asc' } },
+        accountId: true, deliveryCodeRule: true,
       },
     }),
     prisma.returnCase.findMany({
@@ -206,12 +213,17 @@ export async function riderToday(riderId: string) {
     }),
   ]);
   const deliveryKeys = await deliveryAttemptKeys(prisma, orders.map((order) => ({ id: order.id, riderId })));
+  const verifications = new Map<string, Awaited<ReturnType<typeof verificationState>>>();
+  for (const order of orders) verifications.set(order.id, await verificationState(prisma, { ...order, riderId }));
   const pickupKeys = await pickupAttemptKeys(prisma, pickups.map((row) => ({ id: row.id, orderId: row.orderId, pickupRiderId: riderId })));
   return {
     // The cash the rider holds right now, from every day so far.
     cashInHandPaise: await cashInHand(prisma, riderId),
-    deliveries: orders.map(({ grandTotalPaise, amountPaidPaise, customer, latitude, longitude, ...order }) => ({
-      ...order, totalPaise: grandTotalPaise, amountDuePaise: grandTotalPaise - amountPaidPaise,
+    deliveries: orders.map(({ grandTotalPaise, amountPaidPaise, customer, latitude, longitude, items, accountId: _accountId, deliveryCodeRule: _rule, ...order }) => ({
+      ...order,
+      items: items.map(({ openBoxPromised, ...item }) => ({ ...item, openBox: openBoxPromised === true })),
+      verification: verifications.get(order.id) ?? null,
+      totalPaise: grandTotalPaise, amountDuePaise: grandTotalPaise - amountPaidPaise,
       latitude: latitude === null ? null : Number(latitude), longitude: longitude === null ? null : Number(longitude),
       cashRisk: CASH_RISK_FLAGS.has(customer.flag),
       attemptKey: deliveryKeys.get(order.id)!,

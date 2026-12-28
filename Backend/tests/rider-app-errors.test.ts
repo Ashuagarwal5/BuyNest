@@ -19,6 +19,7 @@ const RIDER_SOURCES = [
   'modules/admin/orders/admin-orders.service.ts',
   'modules/admin/payments/payments.service.ts',
   'modules/admin/returns/returns.service.ts',
+  'modules/delivery/delivery-verification.service.ts',
   'modules/delivery/location-check.ts',
   'modules/orders/order-lifecycle.ts',
   'modules/returns/return-cases.ts',

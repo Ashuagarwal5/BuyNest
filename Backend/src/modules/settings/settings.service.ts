@@ -1,7 +1,7 @@
 import { AppError } from '../../lib/errors.js';
 import { validPoint, type GeoPoint } from '../../lib/geo.js';
 import { prisma, type TransactionClient } from '../../lib/prisma.js';
-import { decryptSecret, encryptSecret } from '../../lib/secrets.js';
+import { decryptSecret, encryptSecret, isSecretsKeyConfigured } from '../../lib/secrets.js';
 import {
   getDefinition,
   type SettingDefinition,
@@ -23,6 +23,8 @@ export type SettingView = {
   isSet: boolean;
   min: number | null;
   max: number | null;
+  /** The values of a 'choice'; null for every other type. */
+  options: readonly { value: string; label: string }[] | null;
 };
 
 export type SettingsView = {
@@ -33,8 +35,8 @@ export type SettingsView = {
 
 type Stored = { value: string; isSecret: boolean };
 
-async function loadAll(): Promise<Map<string, Stored>> {
-  const rows = await prisma.setting.findMany();
+async function loadAll(client: TransactionClient | typeof prisma = prisma): Promise<Map<string, Stored>> {
+  const rows = await client.setting.findMany();
   return new Map(rows.map((row) => [row.key, { value: row.value, isSecret: row.isSecret }]));
 }
 
@@ -60,6 +62,7 @@ export async function getSettingsView(secretsKeyConfigured: boolean): Promise<Se
           isSet: row !== undefined,
           min: definition.min ?? null,
           max: definition.max ?? null,
+          options: definition.options ?? null,
         };
       }),
     })),
@@ -80,6 +83,12 @@ function validate(definition: SettingDefinition, raw: string): string {
   }
   if (definition.type === 'boolean' && value !== 'true' && value !== 'false') {
     fail('Must be on or off.');
+  }
+  if (definition.type === 'choice' && !definition.options?.some((option) => option.value === value)) {
+    fail('Choose one of the listed options.');
+  }
+  if (definition.key === 'delivery.verificationMode' && value !== 'OFF' && !isSecretsKeyConfigured()) {
+    fail('The server has no SECRETS_KEY yet, so it cannot make delivery codes.');
   }
   if (definition.type === 'number') {
     const number = Number(value);
@@ -124,7 +133,7 @@ export const AUTO_CANCEL_SINCE_KEY = 'orders.autoCancelSince';
 
 /**
  * One setting that really changed, for the audit log and the server log. Values are included only for
- * on/off and number settings; text could be personal (an email address) and secrets are never read back.
+ * on/off, choice and number settings; text could be personal (an email address) and secrets are never read back.
  */
 export type SettingChange = {
   key: string;
@@ -184,7 +193,7 @@ export async function updateSettings(
       const effectiveAfter = operation.value ?? operation.definition.defaultValue ?? '';
       const isChange = isSecret ? operation.value !== null || previous !== undefined : effectiveBefore !== effectiveAfter;
       if (!isChange) continue;
-      const showValues = !isSecret && (operation.definition.type === 'boolean' || operation.definition.type === 'number');
+      const showValues = !isSecret && ['boolean', 'number', 'choice'].includes(operation.definition.type);
       changed.push({
         key: operation.key,
         secret: isSecret,
@@ -214,9 +223,9 @@ export type SettingsReader = {
   secret(key: string): string | null;
 };
 
-/** One database read, then plain lookups: stored value, else the registry default, else "". */
-export async function readSettings(): Promise<SettingsReader> {
-  const stored = await loadAll();
+/** One database read (inside `client`'s transaction when given), then plain lookups: stored value, else the registry default, else "". */
+export async function readSettings(client: TransactionClient | typeof prisma = prisma): Promise<SettingsReader> {
+  const stored = await loadAll(client);
   return settingsFrom(stored);
 }
 
@@ -359,11 +368,17 @@ export function customerMinAppVersion(settings: SettingsReader): number[] | null
 }
 
 /**
- * Whether order lines may promise open-box delivery. Off until the doorstep check exists (Phase D): the switch is
- * not in the settings list yet, so nothing can turn it on, and products' open-box settings are only stored.
+ * Whether products marked "Open-box delivery" are shown and sold with that promise. Off by default. Each order line
+ * keeps the promise it was sold with (openBoxPromised), so switching it off never takes back one already made.
  */
 export function openBoxEnabled(settings: SettingsReader): boolean {
   return settings.text('delivery.openBoxEnabled') === 'true';
+}
+
+/** The delivery code: off, optional or required at the door. Anything unexpected counts as off. */
+export function deliveryCodeMode(settings: SettingsReader): 'OFF' | 'OPTIONAL' | 'REQUIRED' {
+  const mode = settings.text('delivery.verificationMode');
+  return mode === 'OPTIONAL' || mode === 'REQUIRED' ? mode : 'OFF';
 }
 
 export function otpExpiryMinutes(settings: SettingsReader): number {

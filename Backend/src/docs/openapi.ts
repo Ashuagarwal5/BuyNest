@@ -31,6 +31,9 @@ import {
 } from '../modules/admin/delivery-areas/admin-delivery-areas.module.js';
 import {
   changeOrderStatusBodySchema,
+  deliveryAssistBodySchema,
+  deliveryCodeBodySchema,
+  goodsCheckBodySchema,
   listOrdersQuerySchema,
   recordPaymentBodySchema,
   correctionReasonBodySchema,
@@ -48,11 +51,13 @@ import { receivePaymentBody, refundAdvanceBody, reversePaymentBody } from '../mo
 import { createReturnBody, pickupsQuery, reconciliationQuery, returnActionBody, returnListQuery } from '../modules/admin/returns/returns.schemas.js';
 import { createCustomerReturnBody, quoteCustomerReturnBody, withdrawCustomerReturnBody } from '../modules/returns/customer-returns.schemas.js';
 import {
+  appCodeBody,
   appDeliveredBody,
   appFailedBody,
   appMissedBody,
   appPickedUpBody,
   appStartBody,
+  appVerifyBody,
   assignBody,
   bulkAssignBody,
   correctionBody,
@@ -529,6 +534,7 @@ const schemas: Record<string, Json> = {
           delivery: { type: 'object', properties: { mode: str({ enum: ['DEFAULT', 'FREE', 'CUSTOM'] }), chargePaise: { type: ['integer', 'null'], description: 'CUSTOM only: this item\'s own delivery charge.' } } },
           returnable: { type: 'boolean' },
           returnDays: { type: ['integer', 'null'], description: 'Days after delivery a return can be asked for; null when not returnable.' },
+          openBox: { type: 'boolean', description: 'The customer may look at it at the door before accepting it.' },
         },
       },
       isBackorder: { type: 'boolean' },
@@ -693,6 +699,20 @@ const schemas: Record<string, Json> = {
       cashInHandPaise: { type: 'integer' },
     },
   },
+  DeliveryVerification: {
+    type: ['object', 'null'],
+    description: 'Where the customer\'s delivery code stands. Never contains the code. Null when no code applies: codes are off, or the order is not out for delivery.',
+    properties: {
+      rule: { type: 'string', enum: ['OPTIONAL', 'REQUIRED'], description: 'Copied from the shop\'s setting when the order went out.' },
+      state: { type: 'string', enum: ['NOT_SENT', 'SENT', 'VERIFIED', 'EXPIRED', 'LOCKED'], description: 'EXPIRED and LOCKED (five wrong tries): send a new code.' },
+      canSend: { type: 'boolean', description: 'False for an order without a DoorKart account: the shop confirms by phone.' },
+      verifiedBy: { type: ['string', 'null'], enum: ['CODE', 'SHOP_ASSISTED', null] },
+      expiresAt: { ...dateTime, type: ['string', 'null'], description: 'SENT: until when the code works (10 minutes). VERIFIED: until when Delivered may use it (12 hours).' },
+      resendAt: { ...dateTime, type: ['string', 'null'] },
+      triesLeft: { type: ['integer', 'null'] },
+      emailStatus: { type: ['string', 'null'], enum: ['PENDING', 'SENT', 'FAILED', null] },
+    },
+  },
   RiderPickupResult: {
     type: 'object',
     description: 'The answer to a rider pickup step; REPLAYED as for order actions.',
@@ -727,6 +747,13 @@ const schemas: Record<string, Json> = {
         id: str(), customerId: nullableStr(),
         allowedNextStatuses: { type: 'array', items: { type: 'string', enum: ORDER_STATUSES }, description: 'The status changes the server will accept right now.' },
         canCollectPayment: { type: 'boolean' },
+        openBox: { type: 'boolean', description: 'The order has open-box items, so marking it delivered needs `openBoxAccepted`. Also on order list rows.' },
+        handover: {
+          type: 'object',
+          description: 'The check at the door: the code rule in force, where the code stands (never the code), how the delivery was verified, the open-box result, refused goods to check with `goodsToCheck`, earlier codes and phone verifications, and whether the viewer may verify by phone.',
+          properties: { verification: ref('DeliveryVerification'), deliveredWithoutCode: { type: 'boolean' }, goodsNeedChecking: { type: 'boolean' }, canAssist: { type: 'boolean' } },
+          additionalProperties: true,
+        },
         paymentHistory: { type: 'array', items: { type: 'object', additionalProperties: true } },
       },
     }],
@@ -1167,6 +1194,14 @@ const paths: Record<string, Record<string, Json>> = {
       data: ref('Order'), example: examplePublicOrder, errors: [400, 401, 404],
     }),
   },
+  '/account/orders/{orderNumber}/delivery-code': {
+    get: operation({
+      tag: 'Account', summary: 'My delivery code while the order is at the door', security: 'account', parameters: [orderNumberParam],
+      description: 'The only place the code is shown (it is also emailed). `state`: NOT_NEEDED, WAITING (not sent yet, or a new one is needed), READY (with `code` and `expiresAt`) or VERIFIED. Do not store it; ask again every 15 seconds or so while the order is on screen. Orders say `usesDeliveryCode: true` while this is worth asking. A tracking link never shows the code.',
+      data: { type: 'object', properties: { state: { type: 'string', enum: ['NOT_NEEDED', 'WAITING', 'READY', 'VERIFIED'] }, code: { type: ['string', 'null'] }, expiresAt: { ...dateTime, type: ['string', 'null'] } } },
+      example: { state: 'WAITING', code: null, expiresAt: null }, errors: [400, 401, 404],
+    }),
+  },
   '/account/orders/{orderNumber}/returns': {
     get: operation({
       tag: 'Account', summary: 'Can I return items from this order? And my return cases on it', security: 'account', parameters: [orderNumberParam],
@@ -1439,6 +1474,8 @@ const paths: Record<string, Record<string, Json>> = {
       body: jsonBody('PATCH /admin/orders/{id}/status', changeOrderStatusBodySchema, {
         confirm: { summary: 'Confirm the order', value: { status: 'CONFIRMED' } },
         failed: { summary: 'Delivery failed, with a note', value: { status: 'DELIVERY_FAILED', note: 'Customer not reachable on the phone' } },
+        openBox: { summary: 'Delivered, open-box items accepted', value: { status: 'DELIVERED', openBoxAccepted: true } },
+        refused: { summary: 'Open-box items refused', value: { status: 'DELIVERY_FAILED', note: 'The box was crushed', openBoxReason: 'DAMAGED' } },
       }),
       data: ref('AdminOrder'), example: { ...exampleAdminOrderDetail, orderStatus: 'CONFIRMED', allowedNextStatuses: ['PACKED', 'CANCELLED'] },
       errors: [400, 401, 404, [409, 'INVALID_ORDER_TRANSITION', 'An order that is PLACED cannot go straight to DELIVERED.']],
@@ -1473,6 +1510,44 @@ const paths: Record<string, Record<string, Json>> = {
         valid: { summary: 'How it was confirmed', value: { note: 'Called the customer: house behind the temple, blue gate' } },
       }),
       data: ref('AdminOrder'), example: exampleAdminOrderDetail, errors: [400, 401, 403, 404, 409],
+    }),
+  },
+  '/admin/orders/{id}/delivery-code': {
+    post: operation({
+      tag: 'Admin: Orders', summary: 'Send the customer their delivery code (orders without a rider)', security: 'admin', parameters: [idParam('Order', ORDER_ID)],
+      description: 'Sends a 6-digit code, or the same one again after 60 seconds. Valid 10 minutes; at most 3 codes an hour and 6 a day per order. The answer never contains the code.',
+      data: ref('AdminOrder'), example: exampleAdminOrderDetail,
+      errors: [401, 404, [409, 'INVALID_ORDER_TRANSITION', 'A rider has this order, so the rider sends and enters the code.'], [429, 'VERIFICATION_RESEND_TOO_SOON', 'The code was just sent. You can send it again in 42 seconds.']],
+    }),
+  },
+  '/admin/orders/{id}/delivery-code/verify': {
+    post: operation({
+      tag: 'Admin: Orders', summary: 'Check the code the customer read out (orders without a rider)', security: 'admin', parameters: [idParam('Order', ORDER_ID)],
+      body: jsonBody('POST /admin/orders/{id}/delivery-code/verify', deliveryCodeBodySchema, { valid: { summary: 'Six digits', value: { code: '000000' } } }),
+      data: ref('AdminOrder'), example: exampleAdminOrderDetail,
+      errors: [400, 401, 404, 409, [410, 'VERIFICATION_CODE_EXPIRED', 'This code no longer works. Send a new one.'], [422, 'VERIFICATION_CODE_INVALID', 'That code is not right. 4 tries left.'], [429, 'VERIFICATION_LOCKED', 'Too many wrong codes. Send a new one, or call the shop.']],
+    }),
+  },
+  '/admin/orders/{id}/delivery-assist': {
+    post: operation({
+      tag: 'Admin: Orders', summary: 'Confirm the delivery with the customer by phone', security: 'admin', parameters: [idParam('Order', ORDER_ID)],
+      description: 'Instead of the code, for one delivery. Super admins, and staff with "Can verify deliveries". `CODE_NOT_USABLE` needs a code sent on this trip; `NO_ACCOUNT` an order without an account; `NO_INTERNET` when the person at the door is offline. Replaces only the code: cash and the open-box check stay as they are. Written to the audit log.',
+      body: jsonBody('POST /admin/orders/{id}/delivery-assist', deliveryAssistBodySchema, {
+        valid: { summary: 'The email did not arrive', value: { spokeToCustomer: true, reason: 'CODE_NOT_USABLE', note: 'Called the customer: goods received, phone is broken' } },
+      }),
+      data: ref('AdminOrder'), example: exampleAdminOrderDetail, errors: [400, 401, 403, 404, 409],
+    }),
+  },
+  '/admin/orders/{id}/goods-check': {
+    post: operation({
+      tag: 'Admin: Orders', summary: 'Record the check of refused open-box goods', security: 'admin', parameters: [idParam('Order', ORDER_ID)],
+      description: 'For an order with `handover.goodsNeedChecking`: until then it can neither go out again nor be cancelled (`GOODS_NEED_CHECKING`). Every item of `handover.goodsToCheck`, with how many are fine and how many are written off. KEEP writes damaged units off now and needs enough other free stock; CANCEL releases the hold and writes them off in one step, and needs any money refunded first.',
+      body: jsonBody('POST /admin/orders/{id}/goods-check', goodsCheckBodySchema, {
+        keep: { summary: 'All fine, send it out again', value: { decision: 'KEEP', items: [{ productId: PRODUCT_ID, backToStock: 2, writeOff: 0 }], note: 'Nothing is damaged' } },
+        cancel: { summary: 'One damaged, cancel the order', value: { decision: 'CANCEL', items: [{ productId: PRODUCT_ID, backToStock: 1, writeOff: 1 }], note: 'One cover is torn' } },
+      }),
+      data: ref('AdminOrder'), example: exampleAdminOrderDetail,
+      errors: [400, 401, 404, [409, 'ADJUSTMENT_BELOW_RESERVED', 'Only 0 other Classmate Notebook A4 are free to replace the 1 written off. Add stock first, or cancel the order.']],
     }),
   },
   '/admin/orders/{id}/reopen-delivery': {
@@ -1887,9 +1962,9 @@ const paths: Record<string, Record<string, Json>> = {
   '/rider/today': {
     get: operation({
       tag: 'Rider app', summary: 'My open deliveries and pickups, and the cash I hold', security: 'rider',
-      description: 'Only the signed-in rider\'s own work. Each delivery says how much cash to collect (`amountDuePaise`, 0 when prepaid); each pickup how much cash to hand back at the door (`refundAtDoorPaise`). Every task carries its `attemptKey`: send it back with an action on that task. Deliveries (and the `order` of each pickup) carry the customer\'s `deliveryInstructions` and map pin (`latitude`, `longitude`, both null without one; customer-given), for a Navigate button. `pinPincodeMismatch` is true when the pincode read from that pin differs from the typed one: show "The pin may be wrong. Call the customer before you go." (the pin\'s own pincode is never sent). `cashRisk` is yes or no only (the shop flagged the customer); show "collect the cash before handing over the goods" only when money is due.',
+      description: 'Only the signed-in rider\'s own work. Each delivery says how much cash to collect (`amountDuePaise`, 0 when prepaid); each pickup how much cash to hand back at the door (`refundAtDoorPaise`). Every task carries its `attemptKey`: send it back with an action on that task. Deliveries (and the `order` of each pickup) carry the customer\'s `deliveryInstructions` and map pin (`latitude`, `longitude`, both null without one; customer-given), for a Navigate button. `pinPincodeMismatch` is true when the pincode read from that pin differs from the typed one: show "The pin may be wrong. Call the customer before you go." (the pin\'s own pincode is never sent). `cashRisk` is yes or no only (the shop flagged the customer); show "collect the cash before handing over the goods" only when money is due. `verification` says whether the delivery needs the customer\'s code (null: no), and `openBox` marks items the customer may look at before accepting them.',
       data: { type: 'object', additionalProperties: true },
-      example: { cashInHandPaise: 23000, deliveries: [{ id: ORDER_ID, orderNumber: ORDER_NUMBER, orderStatus: 'OUT_FOR_DELIVERY', customerName: 'Asha Verma', customerPhone: '9876543210', ...exampleDeliveryAddress, totalPaise: 23000, amountDuePaise: 23000, deliveryInstructions: 'Ring twice, blue gate', latitude: 18.516726, longitude: 73.856255, pinPincodeMismatch: false, cashRisk: false, attemptKey: ATTEMPT_KEY, items: [{ productName: 'Classmate Notebook A4 (180 pages)', packLabel: null, quantity: 2 }] }], pickups: [] },
+      example: { cashInHandPaise: 23000, deliveries: [{ id: ORDER_ID, orderNumber: ORDER_NUMBER, orderStatus: 'OUT_FOR_DELIVERY', customerName: 'Asha Verma', customerPhone: '9876543210', ...exampleDeliveryAddress, totalPaise: 23000, amountDuePaise: 23000, deliveryInstructions: 'Ring twice, blue gate', latitude: 18.516726, longitude: 73.856255, pinPincodeMismatch: false, cashRisk: false, attemptKey: ATTEMPT_KEY, verification: null, items: [{ productName: 'Classmate Notebook A4 (180 pages)', packLabel: null, quantity: 2, openBox: false }] }], pickups: [] },
       errors: [401, 403],
     }),
   },
@@ -1946,13 +2021,38 @@ const paths: Record<string, Record<string, Json>> = {
       errors: [400, 401, 403, [404, 'ORDER_NOT_FOUND', 'This order is not on your list.'], [409, 'TASK_CHANGED', 'This delivery has changed since you last loaded it. Refresh to see where it stands.']],
     }),
   },
+  '/rider/orders/{id}/code': {
+    get: operation({
+      tag: 'Rider app', summary: 'Where the delivery code stands', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
+      description: 'For example after the shop confirmed the delivery by phone, or to see whether the email went.',
+      data: { type: 'object', properties: { verification: ref('DeliveryVerification') } }, example: { verification: { rule: 'REQUIRED', state: 'SENT', canSend: true, verifiedBy: null, expiresAt: '2026-11-04T09:40:00.000Z', resendAt: '2026-11-04T09:31:00.000Z', triesLeft: 5, emailStatus: 'PENDING' } }, errors: [401, 403, 404],
+    }),
+    post: operation({
+      tag: 'Rider app', summary: 'At the door: send the customer their code', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
+      description: 'The customer sees it in the app, on the website and by email; the answer never contains it. Again after 60 seconds sends the same code; a new one only after it ran out or five wrong tries. At most 3 codes an hour and 6 a day per order (`VERIFICATION_LOCKED`: call the shop). Works only online; nothing to keep on the phone. Needs API version 4.',
+      body: jsonBody('POST /rider/orders/{id}/code', appCodeBody, { valid: { summary: 'Send', value: { attemptKey: ATTEMPT_KEY } } }),
+      data: { type: 'object', properties: { verification: ref('DeliveryVerification') } }, example: { verification: { rule: 'REQUIRED', state: 'SENT', canSend: true, verifiedBy: null, expiresAt: '2026-11-04T09:40:00.000Z', resendAt: '2026-11-04T09:31:00.000Z', triesLeft: 5, emailStatus: 'PENDING' } },
+      errors: [400, 401, 403, 404, [409, 'INVALID_ORDER_TRANSITION', 'This order does not need a delivery code.'], [429, 'VERIFICATION_RESEND_TOO_SOON', 'The code was just sent. You can send it again in 42 seconds.']],
+    }),
+  },
+  '/rider/orders/{id}/verify': {
+    post: operation({
+      tag: 'Rider app', summary: 'Check the code the customer read out', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
+      description: 'Five wrong tries end the code. A repeat after success answers VERIFIED again. The result holds for this trip, at most 12 hours, and is void once money of the order is refunded or reversed.',
+      body: jsonBody('POST /rider/orders/{id}/verify', appVerifyBody, { valid: { summary: 'Six digits', value: { attemptKey: ATTEMPT_KEY, code: '000000' } } }),
+      data: { type: 'object', properties: { verification: ref('DeliveryVerification') } },
+      example: { verification: { rule: 'REQUIRED', state: 'VERIFIED', canSend: true, verifiedBy: 'CODE', expiresAt: '2026-11-04T21:32:00.000Z', resendAt: null, triesLeft: null, emailStatus: null } },
+      errors: [400, 401, 403, 404, 409, [410, 'VERIFICATION_CODE_EXPIRED', 'This code no longer works. Send a new one.'], [422, 'VERIFICATION_CODE_INVALID', 'That code is not right. 4 tries left.'], [429, 'VERIFICATION_LOCKED', 'Too many wrong codes. Send a new one, or call the shop.']],
+    }),
+  },
   '/rider/orders/{id}/delivered': {
     post: operation({
       tag: 'Rider app', summary: 'Delivered, with the cash I collected', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
-      description: 'The delivery and the cash are saved together or not at all. `cashCollectedPaise` is required (0 when nothing was taken, e.g. prepaid); less than the amount due is allowed (the rest stays due), more is refused. The cash then counts as mine until I hand it in. The same `requestId` again answers REPLAYED and never records cash twice; with other content it is refused (`IDEMPOTENCY_CONFLICT`). An `attemptKey` from an earlier trip, assignment or payment state is refused with `TASK_CHANGED`.',
+      description: 'The delivery and the cash are saved together or not at all. `cashCollectedPaise` is required (0 when nothing was taken, e.g. prepaid); less than the amount due is allowed (the rest stays due), more is refused. The cash then counts as mine until I hand it in. The same `requestId` again answers REPLAYED and never records cash twice; with other content it is refused (`IDEMPOTENCY_CONFLICT`). An `attemptKey` from an earlier trip, assignment or payment state is refused with `TASK_CHANGED`. While the shop requires delivery codes, an unverified delivery is refused with `VERIFICATION_REQUIRED`; with open-box items, `openBoxAccepted: true` is needed (`OPEN_BOX_CHECK_REQUIRED`).',
       body: jsonBody('POST /rider/orders/{id}/delivered', appDeliveredBody, {
         cash: { summary: 'Collected the full amount', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, cashCollectedPaise: 23000 } },
         prepaid: { summary: 'Prepaid: collected nothing', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, cashCollectedPaise: 0 } },
+        openBox: { summary: 'Open-box items accepted', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, cashCollectedPaise: 23000, openBoxAccepted: true } },
       }),
       data: ref('RiderActionResult'), example: { result: 'APPLIED', appliedAt: NOW, order: exampleRiderOrderResult, attemptKey: ATTEMPT_KEY, cashInHandPaise: 23000 },
       errors: [400, 401, 403, [404, 'ORDER_NOT_FOUND', 'This order is not on your list.'], [409, 'TASK_CHANGED', 'This delivery has changed since you last loaded it. Refresh to see where it stands.'], [409, 'IDEMPOTENCY_CONFLICT', 'This retry key was already used for a different action.'], [409, 'INVALID_ORDER_TRANSITION', 'Start the delivery first: this order is not out for delivery.'], [422, 'PAYMENT_NOT_ALLOWED', 'Only ₹230.00 is due on this order.']],
@@ -1961,9 +2061,10 @@ const paths: Record<string, Record<string, Json>> = {
   '/rider/orders/{id}/failed': {
     post: operation({
       tag: 'Rider app', summary: 'Could not deliver, with the reason', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
-      description: 'OUT_FOR_DELIVERY → DELIVERY_FAILED; the goods come back and the shop sends it out again or cancels it. Refused if money was taken on this trip until that is refunded or reversed. The same `requestId` again answers REPLAYED even after the shop sent the order out again; an `attemptKey` from an earlier trip is refused with `TASK_CHANGED`, so a late request never fails a newer trip.',
+      description: 'OUT_FOR_DELIVERY → DELIVERY_FAILED; the goods come back and the shop sends it out again or cancels it. Refused if money was taken on this trip until that is refunded or reversed. The same `requestId` again answers REPLAYED even after the shop sent the order out again; an `attemptKey` from an earlier trip is refused with `TASK_CHANGED`, so a late request never fails a newer trip. `openBoxReason`: the customer refused open-box items; the shop then checks the goods before anything else happens to the order.',
       body: jsonBody('POST /rider/orders/{id}/failed', appFailedBody, {
         valid: { summary: 'Customer not at home', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, reason: 'Customer not at home' } },
+        refused: { summary: 'Open-box items refused', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, reason: 'The box was crushed', openBoxReason: 'DAMAGED' } },
       }),
       data: ref('RiderActionResult'), example: { result: 'APPLIED', appliedAt: NOW, order: { ...exampleRiderOrderResult, orderStatus: 'DELIVERY_FAILED', paymentStatus: 'PENDING', amountPaidPaise: 0, amountDuePaise: 23000 }, attemptKey: ATTEMPT_KEY, cashInHandPaise: 0 },
       errors: [400, 401, 403, [404, 'ORDER_NOT_FOUND', 'This order is not on your list.'], [409, 'TASK_CHANGED', 'This delivery has changed since you last loaded it. Refresh to see where it stands.'], [409, 'INVALID_ORDER_TRANSITION', 'Money was taken on this delivery, so it cannot be marked failed. Refund it to the customer first or, if it was recorded by mistake, reverse it.']],

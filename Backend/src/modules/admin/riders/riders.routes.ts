@@ -13,12 +13,12 @@ import { XLSX_CONTENT_TYPE } from '../../../lib/xlsx.js';
 import { dailyCashWorkbook, riderHistoryWorkbook } from './rider-exports.service.js';
 import { dailyCash, riderDetail, riderHistory, riderOwnHistory } from './rider-reports.service.js';
 import {
-  appDeliveredBody, appFailedBody, appMissedBody, appPickedUpBody, appStartBody, correctionBody, dayQuery, handoverBody, ledgerQuery,
-  operationParams, periodQuery, riderDeliveredBody, riderFailedBody, riderHistoryQuery, riderMissedBody, riderPickedUpBody, riderStartBody,
+  appCodeBody, appDeliveredBody, appFailedBody, appMissedBody, appPickedUpBody, appStartBody, appVerifyBody, correctionBody, dayQuery, handoverBody, ledgerQuery,
+  operationParams, periodQuery, riderCodeBody, riderDeliveredBody, riderFailedBody, riderHistoryQuery, riderMissedBody, riderPickedUpBody, riderStartBody, riderVerifyBody,
   reportBody, reportParams, settleBody, settlementsQuery,
 } from './riders.schemas.js';
 import { listRiders, riderToday } from './riders.service.js';
-import { markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, startDelivery } from './rider-actions.service.js';
+import { checkCode, codeState, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, sendCode, startDelivery } from './rider-actions.service.js';
 import { lookupOperation, reportOperation } from './rider-operations.service.js';
 import { listSettlements, settlementMatches, settleReport } from './rider-settlements.service.js';
 
@@ -97,8 +97,8 @@ function sendAction(res: Response, answer: { result: 'APPLIED' | 'REPLAYED' }) {
   sendSuccess(res, answer);
 }
 
-const MY_DAY_BODIES = { start: riderStartBody, delivered: riderDeliveredBody, failed: riderFailedBody, pickedUp: riderPickedUpBody, missed: riderMissedBody };
-const APP_BODIES = { start: appStartBody, delivered: appDeliveredBody, failed: appFailedBody, pickedUp: appPickedUpBody, missed: appMissedBody };
+const MY_DAY_BODIES = { start: riderStartBody, code: riderCodeBody, verify: riderVerifyBody, delivered: riderDeliveredBody, failed: riderFailedBody, pickedUp: riderPickedUpBody, missed: riderMissedBody };
+const APP_BODIES = { start: appStartBody, code: appCodeBody, verify: appVerifyBody, delivered: appDeliveredBody, failed: appFailedBody, pickedUp: appPickedUpBody, missed: appMissedBody };
 
 /**
  * For a signed-in rider, and only about themselves: every query and action is scoped to the session's own
@@ -131,6 +131,18 @@ export function createRiderSelfRouter({ requireKeys }: { requireKeys: boolean })
   router.post('/orders/:id/start', async (req, res) => {
     const { id } = idParamsSchema.parse(req.params);
     sendAction(res, await startDelivery(id, bodies.start.parse(req.body ?? {}), getAdmin(res)));
+  });
+  /** The customer's delivery code: where it stands, sending it, and checking what the customer read out. Never the code. */
+  router.get('/orders/:id/code', async (req, res) => {
+    sendSuccess(res, { verification: await codeState(idParamsSchema.parse(req.params).id, getAdmin(res)) });
+  });
+  router.post('/orders/:id/code', async (req, res) => {
+    const { id } = idParamsSchema.parse(req.params);
+    sendSuccess(res, { verification: await sendCode(id, bodies.code.parse(req.body ?? {}), getAdmin(res)) });
+  });
+  router.post('/orders/:id/verify', async (req, res) => {
+    const { id } = idParamsSchema.parse(req.params);
+    sendSuccess(res, { verification: await checkCode(id, bodies.verify.parse(req.body), getAdmin(res)) });
   });
   router.post('/orders/:id/delivered', async (req, res) => {
     const { id } = idParamsSchema.parse(req.params);

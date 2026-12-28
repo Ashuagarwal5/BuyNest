@@ -5,8 +5,9 @@
  * `orders.autoCancelSince`, which no screen can see or change).
  */
 
-export type SettingGroup = 'shop' | 'orders' | 'returns' | 'app' | 'email' | 'google' | 'signin' | 'reviews';
-export type SettingType = 'text' | 'email' | 'number' | 'boolean' | 'password';
+export type SettingGroup = 'shop' | 'orders' | 'delivery' | 'returns' | 'app' | 'email' | 'google' | 'signin' | 'reviews';
+/** 'choice' is one of a fixed list (`options`). */
+export type SettingType = 'text' | 'email' | 'number' | 'boolean' | 'password' | 'choice';
 
 export type SettingDefinition = {
   key: string;
@@ -21,6 +22,8 @@ export type SettingDefinition = {
   defaultValue?: string;
   min?: number;
   max?: number;
+  /** For a 'choice': the values that can be stored, with what the screen shows. */
+  options?: readonly { value: string; label: string }[];
 };
 
 export const SETTING_GROUPS: { id: SettingGroup; title: string; description: string }[] = [
@@ -35,6 +38,12 @@ export const SETTING_GROUPS: { id: SettingGroup; title: string; description: str
     title: 'Orders',
     description:
       'An order waiting for confirmation holds its stock. Cancelling forgotten orders automatically gives that stock back. An order with any payment recorded is never cancelled automatically.',
+  },
+  {
+    id: 'delivery',
+    title: 'Delivery',
+    description:
+      'Checks at the customer\'s door. The delivery code: the customer sees a 6-digit code in the app, on the website and by email, and reads it out once the goods are there. Start with Off, then Optional for a week or two, then Required.',
   },
   {
     id: 'returns',
@@ -170,6 +179,29 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     defaultValue: '48',
     min: 6,
     max: 720,
+  },
+  {
+    key: 'delivery.verificationMode',
+    group: 'delivery',
+    label: 'Delivery code',
+    description:
+      'Optional: the rider may deliver without a code, and the order shows it. Required: an order can only be delivered with the code, or after staff confirmed it with the customer by phone. A change applies to orders that go out from then on; Off works at once.',
+    type: 'choice',
+    defaultValue: 'OFF',
+    options: [
+      { value: 'OFF', label: 'Off' },
+      { value: 'OPTIONAL', label: 'Optional' },
+      { value: 'REQUIRED', label: 'Required' },
+    ],
+  },
+  {
+    key: 'delivery.openBoxEnabled',
+    group: 'delivery',
+    label: 'Open-box delivery',
+    description:
+      'Customers may look at products marked "Open-box delivery" before they accept them. The shop and the customer see this promise on orders placed while it is on, and the rider must confirm the check. Refused goods come back and need checking before the order can go on. Show riders the steps before turning it on.',
+    type: 'boolean',
+    defaultValue: 'false',
   },
   {
     key: 'returns.customerRequestsEnabled',

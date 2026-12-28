@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { OpenBoxReason } from '../../../generated/prisma/client.js';
 import { paginationQuery, shopDay } from '../../../lib/pagination.js';
 import { shopDayKey } from '../../../lib/time.js';
 
@@ -44,17 +45,28 @@ const attemptKey = z.string().trim().min(1).max(100);
 const cashCollectedPaise = z.number().int().min(0).max(2_147_483_647);
 /** The receipt number of the cash handed back, when the refund is paid at the door. */
 const receiptNumber = z.string().trim().min(3).max(100);
+/** With Delivered: the customer looked at the open-box items and accepts them. Left out when there are none. */
+const openBoxAccepted = z.literal(true).optional();
+/** With a failed delivery: the customer refused open-box items. The goods are then checked at the shop. */
+const openBoxReason = z.enum(OpenBoxReason).optional();
+/** The six digits the customer read out. */
+const deliveryCode = z.string().trim().regex(/^\d{6}$/, 'Enter the 6 digits of the code.');
 const pickupNote = z.string().trim().min(3).max(300);
 
 export const riderStartBody = z.strictObject({ requestId: requestId.optional(), attemptKey: attemptKey.optional() });
-export const riderDeliveredBody = z.strictObject({ requestId, cashCollectedPaise, attemptKey: attemptKey.optional() });
-export const riderFailedBody = z.strictObject({ reason: riderReason, requestId: requestId.optional(), attemptKey: attemptKey.optional() });
+export const riderDeliveredBody = z.strictObject({ requestId, cashCollectedPaise, openBoxAccepted, attemptKey: attemptKey.optional() });
+export const riderFailedBody = z.strictObject({ reason: riderReason, openBoxReason, requestId: requestId.optional(), attemptKey: attemptKey.optional() });
+export const riderCodeBody = z.strictObject({ attemptKey: attemptKey.optional() });
+export const riderVerifyBody = z.strictObject({ code: deliveryCode, attemptKey: attemptKey.optional() });
 export const riderPickedUpBody = z.strictObject({ requestId, receiptNumber: receiptNumber.optional(), note: pickupNote.optional(), attemptKey: attemptKey.optional() });
 export const riderMissedBody = z.strictObject({ requestId, reason: riderReason, attemptKey: attemptKey.optional() });
 
 export const appStartBody = z.strictObject({ requestId, attemptKey });
-export const appDeliveredBody = z.strictObject({ requestId, attemptKey, cashCollectedPaise });
-export const appFailedBody = z.strictObject({ requestId, attemptKey, reason: riderReason });
+export const appDeliveredBody = z.strictObject({ requestId, attemptKey, cashCollectedPaise, openBoxAccepted });
+export const appFailedBody = z.strictObject({ requestId, attemptKey, reason: riderReason, openBoxReason });
+// Sending and checking a code moves no money and is safe to repeat, so these carry no request key.
+export const appCodeBody = z.strictObject({ attemptKey });
+export const appVerifyBody = z.strictObject({ attemptKey, code: deliveryCode });
 export const appPickedUpBody = z.strictObject({ requestId, attemptKey, receiptNumber: receiptNumber.optional(), note: pickupNote.optional() });
 export const appMissedBody = z.strictObject({ requestId, attemptKey, reason: riderReason });
 

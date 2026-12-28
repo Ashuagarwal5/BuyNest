@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import {
+  canVerifyDeliveries, codeRuleForNewTrip, codeRuleInForce, retireVerifications, useVerificationInTx, verificationHistory, verificationState,
+} from '../../delivery/delivery-verification.service.js';
+import { goodsToCheck } from '../../delivery/goods-to-check.js';
 import { assertLocationChecked } from '../../delivery/location-check.js';
 
-import type { OrderStatus, Prisma } from '../../../generated/prisma/client.js';
-import { conflict, notFound, unprocessable } from '../../../lib/errors.js';
+import type { OpenBoxReason, OrderStatus, Prisma } from '../../../generated/prisma/client.js';
+import { AppError, conflict, notFound, unprocessable } from '../../../lib/errors.js';
 import { phoneSearchDigits } from '../../../lib/mobile.js';
 import { pageArgs, pageResult } from '../../../lib/pagination.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
@@ -22,6 +26,7 @@ import {
   releaseReservations,
   reverseSale,
   statusesThatCanMoveTo,
+  type StatusChangeExtras,
   type StatusRequestKey,
 } from '../../orders/order-lifecycle.js';
 import { cancelledBy, returnSummary } from '../../../lib/order-cancel.js';
@@ -53,11 +58,19 @@ const listSelect = {
   deliveredAt: true,
   // PENDING: waiting for its address to be confirmed by phone.
   locationCheck: true,
+  // Refused open-box goods came back: nothing can happen to the order until they are checked.
+  goodsNeedChecking: true,
   rider: { select: { id: true, name: true, isActive: true } },
-  items: { select: { quantity: true } },
+  items: { select: { quantity: true, openBoxPromised: true } },
   statusHistory: { select: { status: true, createdAt: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },
   returnCases: { select: { status: true, kind: true, approvedAmountPaise: true, refundPaidAt: true } },
 } satisfies Prisma.OrderSelect;
+
+/** Where an order may go next; nowhere while its refused goods wait to be checked. */
+const nextStatuses = (order: { orderStatus: OrderStatus; goodsNeedChecking: boolean }) => (order.goodsNeedChecking ? [] : ORDER_TRANSITIONS[order.orderStatus]);
+
+/** Whether the customer may look at something before accepting it: Delivered then asks whether they did. */
+const hasOpenBox = (items: { openBoxPromised: boolean | null }[]) => items.some((item) => item.openBoxPromised === true);
 
 type ListedOrder = Prisma.OrderGetPayload<{ select: typeof listSelect }>;
 
@@ -69,6 +82,7 @@ function toListItem(order: ListedOrder) {
     returns: returnSummary(returnCases),
     amountDuePaise: order.grandTotalPaise - order.amountPaidPaise,
     itemCount: items.reduce((count, item) => count + item.quantity, 0),
+    openBox: hasOpenBox(items),
     // When each stage happened. Who did it is left to the order's own page.
     statusHistory: statusHistory.map((entry) => ({
       status: entry.status,
@@ -77,7 +91,7 @@ function toListItem(order: ListedOrder) {
       automatic: entry.isAutomatic,
     })),
     // The same rules as the order's own page, so the list can offer the next step.
-    allowedNextStatuses: ORDER_TRANSITIONS[order.orderStatus],
+    allowedNextStatuses: nextStatuses(order),
     canCollectPayment:
       order.paymentStatus === 'PENDING' && CASH_COLLECTION_STATUSES.includes(order.orderStatus),
   };
@@ -149,10 +163,11 @@ function toDetail(order: DetailedOrder) {
     orderStatus: order.orderStatus,
     rider: order.rider,
     riderAssignedAt: order.riderAssignedAt,
+    openBox: hasOpenBox(order.items),
     // Whether a rider can still be given, moved or taken off.
     canChangeRider: ASSIGNABLE_ORDER_STATUSES.includes(order.orderStatus),
     // What the admin panel may offer next, straight from the server's rules.
-    allowedNextStatuses: ORDER_TRANSITIONS[order.orderStatus],
+    allowedNextStatuses: nextStatuses(order),
     canCollectPayment:
       order.paymentStatus === 'PENDING' && CASH_COLLECTION_STATUSES.includes(order.orderStatus),
     cancelledBy: cancelledBy(order.orderStatus, order.statusHistory.map((entry) => ({ status: entry.status, adminUserId: entry.adminUser?.id ?? null, isAutomatic: entry.isAutomatic }))),
@@ -226,6 +241,7 @@ function buildListWhere(query: ListOrdersQuery): Prisma.OrderWhereInput {
     ...(query.area ? { area: { equals: query.area, mode: 'insensitive' } } : {}),
     ...(query.city ? { city: { equals: query.city, mode: 'insensitive' } } : {}),
     ...(query.pincode ? { pincode: query.pincode } : {}),
+    ...(query.goodsNeedChecking ? { goodsNeedChecking: true } : {}),
     ...(query.riderId ? { riderId: query.riderId === 'none' ? null : query.riderId } : {}),
     ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
     ...(start || end ? { createdAt: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}),
@@ -328,9 +344,34 @@ async function customerInsight(customerId: string, thisOrderId: string) {
   };
 }
 
+/**
+ * The check at the door: which code rule applies, where the current code stands (never the code), how the delivery was
+ * verified, and refused open-box goods waiting to be checked. `canAssist` says whether the viewer may confirm the
+ * delivery by phone.
+ */
+async function handoverOf(order: DetailedOrder, viewer: AdminContext) {
+  return {
+    codeRule: await codeRuleInForce(prisma, order),
+    verification: await verificationState(prisma, order),
+    verifiedBy: order.deliveryVerifiedBy,
+    // Allowed while codes are optional; shown so the owner can see when "Required" is safe.
+    deliveredWithoutCode: order.orderStatus === 'DELIVERED' && order.deliveryCodeRule !== null && order.deliveryVerifiedBy === null,
+    openBoxPromised: hasOpenBox(order.items),
+    openBoxOutcome: order.openBoxOutcome,
+    openBoxReason: order.openBoxReason,
+    goodsNeedChecking: order.goodsNeedChecking,
+    goodsToCheck: order.goodsNeedChecking ? await goodsToCheck(order.id) : [],
+    history: await verificationHistory(order.id),
+    canAssist: await canVerifyDeliveries(viewer),
+  };
+}
+
 export async function getOrderDetail(
-  id: string
+  id: string,
+  /** Who is looking: decides only whether phone verification is offered to them. */
+  viewer: AdminContext
 ): Promise<AdminOrderDetail & {
+  handover: Awaited<ReturnType<typeof handoverOf>>;
   shop: Record<'address' | 'phone' | 'email', string | null>;
   customer: Awaited<ReturnType<typeof customerInsight>>;
   payments: Awaited<ReturnType<typeof paymentEntries>>;
@@ -348,7 +389,7 @@ export async function getOrderDetail(
     phone: settings.text('shop.phone') || null,
     email: settings.text('shop.email') || null,
   };
-  return { ...toDetail(order), shop, customer: await customerInsight(order.customerId, order.id), payments: await paymentEntries(order.id), riderHistory: await assignmentHistory({ orderId: order.id }) };
+  return { ...toDetail(order), handover: await handoverOf(order, viewer), shop, customer: await customerInsight(order.customerId, order.id), payments: await paymentEntries(order.id), riderHistory: await assignmentHistory({ orderId: order.id }) };
 }
 
 type Rejection = { orderStatus: OrderStatus; paymentStatus: string; amountPaidPaise: number } | null;
@@ -390,10 +431,56 @@ export async function changeOrderStatus(
   id: string,
   to: OrderStatus,
   note: string | null,
-  admin: AdminContext
+  admin: AdminContext,
+  door: DoorCheck = {}
 ): Promise<AdminOrderDetail> {
-  await prisma.$transaction((tx) => changeOrderStatusInTx(tx, id, to, note, admin));
-  return getOrderDetail(id);
+  await prisma.$transaction((tx) => changeOrderStatusInTx(tx, id, to, note, admin, undefined, door));
+  return getOrderDetail(id, admin);
+}
+
+/** What was found at the door with open-box goods: accepted (with Delivered) or refused and why (with Delivery failed). */
+export type DoorCheck = { openBoxAccepted?: boolean | undefined; openBoxReason?: OpenBoxReason | undefined };
+
+/**
+ * What a status change means for the check at the door, as columns of the same UPDATE. The caller holds the order lock
+ * and has seen that the move itself is allowed.
+ *  - Going out starts a new trip: the shop's current code rule is copied, and earlier results are cleared.
+ *  - Delivered spends the trip's verification (refused without one while the code is required), and open-box goods
+ *    must have been accepted.
+ *  - Failed because open-box goods were refused: they must be checked before the order can go on.
+ */
+async function doorChanges(
+  tx: TransactionClient,
+  to: OrderStatus,
+  order: Parameters<typeof useVerificationInTx>[1] & { goodsNeedChecking: boolean; openBoxOutcome: 'ACCEPTED' | 'REJECTED' | null; items: unknown[] },
+  door: DoorCheck,
+  now: Date
+): Promise<StatusChangeExtras> {
+  const hasOpenBox = order.items.length > 0;
+  if ((to === 'OUT_FOR_DELIVERY' || to === 'CANCELLED') && order.goodsNeedChecking) {
+    throw conflict('GOODS_NEED_CHECKING', 'The customer refused these goods. Check them on the order page first, then send the order out again or cancel it.');
+  }
+  if (to === 'OUT_FOR_DELIVERY') {
+    await retireVerifications(tx, [order.id]);
+    return { deliveryCodeRule: await codeRuleForNewTrip(tx), deliveryVerifiedBy: null, openBoxOutcome: null, openBoxReason: null };
+  }
+  if (to === 'DELIVERED') {
+    const verifiedBy = await useVerificationInTx(tx, order, now);
+    // Already accepted when an order is delivered again after a correction and the goods had stayed with the customer.
+    if (hasOpenBox && !door.openBoxAccepted && order.openBoxOutcome !== 'ACCEPTED') {
+      throw conflict('OPEN_BOX_CHECK_REQUIRED', 'This order has open-box items. Let the customer look at them first, then confirm that they accept them.');
+    }
+    return { ...(verifiedBy ? { deliveryVerifiedBy: verifiedBy } : {}), ...(hasOpenBox ? { openBoxOutcome: 'ACCEPTED', openBoxReason: null } : {}) };
+  }
+  if (to === 'DELIVERY_FAILED') {
+    await retireVerifications(tx, [order.id]);
+    if (!door.openBoxReason) return {};
+    if (!hasOpenBox) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'This order has no open-box items.', [{ field: 'openBoxReason', message: 'Only for orders with open-box items' }]);
+    }
+    return { openBoxOutcome: 'REJECTED', openBoxReason: door.openBoxReason, goodsNeedChecking: true };
+  }
+  return {};
 }
 
 /**
@@ -436,7 +523,8 @@ export async function changeOrderStatusInTx(
   to: OrderStatus,
   note: string | null,
   admin: AdminContext,
-  request?: StatusRequestKey
+  request?: StatusRequestKey,
+  door: DoorCheck = {}
 ): Promise<void> {
   const now = new Date();
   // An address waiting for its phone check can only be cancelled until the check is recorded.
@@ -445,12 +533,27 @@ export async function changeOrderStatusInTx(
     await refuseFailureAfterDoorPayment(tx, id);
   }
 
+  // Locked first, so the code, the goods and the status are read and changed as one. A move that is not allowed is
+  // left to the claim below, which explains it.
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
+  const before = await tx.order.findUnique({
+    where: { id },
+    select: {
+      id: true, orderNumber: true, orderStatus: true, riderId: true, accountId: true, deliveryCodeRule: true,
+      goodsNeedChecking: true, openBoxOutcome: true, items: { where: { openBoxPromised: true }, select: { id: true }, take: 1 },
+    },
+  });
+  const allowed = before !== null && ORDER_TRANSITIONS[before.orderStatus].includes(to);
+  const doorExtras = allowed ? await doorChanges(tx, to, before, door, now) : {};
+
   await claimStatusChange(tx, {
     orderId: id,
     allowedFrom: statusesThatCanMoveTo(to),
     to,
-    extras:
-      to === 'CANCELLED' ? { cancelledAt: now } : to === 'DELIVERED' ? { deliveredAt: now } : {},
+    extras: {
+      ...(to === 'CANCELLED' ? { cancelledAt: now } : to === 'DELIVERED' ? { deliveredAt: now } : {}),
+      ...doorExtras,
+    },
     // Cancelling closes the order, so any money taken must be refunded first. A failed delivery is
     // checked above instead: money paid before the order went out (prepaid) does not stop it.
     requirePaymentPending: to === 'CANCELLED',
@@ -500,7 +603,14 @@ export async function reopenDeliveredOrder(
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.order.updateMany({
       where: { id, orderStatus: 'DELIVERED', paymentStatus: 'PENDING' },
-      data: { orderStatus: 'OUT_FOR_DELIVERY', deliveredAt: null, ...(goodsReturned ? { returnWindowStartsAt: null } : {}) },
+      data: {
+        orderStatus: 'OUT_FOR_DELIVERY', deliveredAt: null,
+        // Goods back at the shop: the next delivery is checked like any other. Goods with the customer: they were
+        // checked when handed over, so finishing the order needs no new code and keeps what was found.
+        ...(goodsReturned
+          ? { returnWindowStartsAt: null, deliveryCodeRule: await codeRuleForNewTrip(tx), deliveryVerifiedBy: null, openBoxOutcome: null, openBoxReason: null }
+          : { deliveryCodeRule: null }),
+      },
     });
 
     if (count === 0) {
@@ -540,7 +650,7 @@ export async function reopenDeliveredOrder(
   });
 
   console.log(`[orders] ${admin.id} reopened a delivered order (${id})`);
-  return getOrderDetail(id);
+  return getOrderDetail(id, admin);
 }
 
 /**
@@ -557,7 +667,7 @@ export async function undoCashCollection(
   // Every payment still standing gets a reversing entry; payments themselves are never edited.
   await prisma.$transaction((tx) => reverseAllPaymentsInTx(tx, id, reason, admin));
   console.log(`[orders] ${admin.id} undid a cash collection (${id})`);
-  return getOrderDetail(id);
+  return getOrderDetail(id, admin);
 }
 
 /**
@@ -617,5 +727,5 @@ export async function recordPayment(
     );
   });
 
-  return getOrderDetail(id);
+  return getOrderDetail(id, admin);
 }

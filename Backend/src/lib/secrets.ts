@@ -37,16 +37,16 @@ export function isSecretsKeyConfigured(): boolean {
   return env.secretsKey !== null;
 }
 
-/** AES-256-GCM. The output is "v1:" plus base64 of iv, auth tag and ciphertext. */
-export function encryptSecret(plain: string): string {
+/** AES-256-GCM. The output is "v1:" plus base64 of iv, auth tag and ciphertext. Each `purpose` has its own key. */
+export function encryptSecret(plain: string, purpose = 'settings'): string {
   const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', derive('settings'), iv);
+  const cipher = createCipheriv('aes-256-gcm', derive(purpose), iv);
   const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   return `${VERSION}:${Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64')}`;
 }
 
-/** Returns null if the value was encrypted with a different key or has been altered. */
-export function decryptSecret(stored: string): string | null {
+/** Returns null if the value was encrypted with a different key (or for another purpose) or has been altered. */
+export function decryptSecret(stored: string, purpose = 'settings'): string | null {
   if (!stored.startsWith(`${VERSION}:`)) {
     return null;
   }
@@ -55,7 +55,7 @@ export function decryptSecret(stored: string): string | null {
     const iv = raw.subarray(0, IV_BYTES);
     const tag = raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
     const encrypted = raw.subarray(IV_BYTES + TAG_BYTES);
-    const decipher = createDecipheriv('aes-256-gcm', derive('settings'), iv);
+    const decipher = createDecipheriv('aes-256-gcm', derive(purpose), iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
   } catch {

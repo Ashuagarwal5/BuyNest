@@ -129,6 +129,9 @@ export async function getDashboard(now: Date) {
     insights,
     returnPickupsDue,
     customerReturnRequests,
+    deliveriesAssistedToday,
+    deliveredWithoutCodeToday,
+    goodsNeedChecking,
   ] = await Promise.all([
     prisma.order.count({ where: { createdAt: today } }),
     prisma.order.groupBy({ by: ['orderStatus'], _count: { _all: true } }),
@@ -156,6 +159,10 @@ export async function getDashboard(now: Date) {
     getInsights(new Date(start.getTime() - (TREND_DAYS - 1) * DAY_MS)),
     prisma.returnCase.count({ where: { status: 'APPROVED', goodsStage: 'PICKUP_SCHEDULED', pickupScheduledFor: { lt: today.lt } } }),
     prisma.returnCase.count({ where: { status: 'REQUESTED', requestedBy: 'CUSTOMER' } }),
+    // The check at the door: confirmed by phone, delivered without a code while codes were optional, refused goods to check.
+    prisma.deliveryVerification.count({ where: { method: 'SHOP_ASSISTED', verifiedAt: today } }),
+    prisma.order.count({ where: { deliveredAt: today, deliveryCodeRule: { not: null }, deliveryVerifiedBy: null } }),
+    prisma.order.count({ where: { goodsNeedChecking: true } }),
   ]);
 
   const ordersByStatus = Object.fromEntries(
@@ -182,6 +189,9 @@ export async function getDashboard(now: Date) {
     refundsAwaitingPayoutPaise: refundsAwaitingPayout._sum.approvedAmountPaise ?? 0,
     returnPickupsDue,
     customerReturnRequests,
+    deliveriesAssistedToday,
+    deliveredWithoutCodeToday,
+    goodsNeedChecking,
     // Cash collected by riders and not yet handed to the shop.
     cashWithRidersPaise: await cashWithRiders(),
     ordersByStatus,
