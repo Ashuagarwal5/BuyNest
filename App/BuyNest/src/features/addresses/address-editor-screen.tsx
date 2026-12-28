@@ -39,6 +39,7 @@ import {
 import { AddressForm } from '@/features/checkout/components/address-form';
 import { ServiceabilityNotice } from '@/features/checkout/components/serviceability-notice';
 import { useDeliveryCheck } from '@/features/checkout/use-delivery-check';
+import { useDeliveryPincode } from '@/features/delivery/delivery-pincode-context';
 import { useTheme } from '@/hooks/use-theme';
 import { toApiError } from '@/services/api/api-error';
 
@@ -50,10 +51,11 @@ export function AddressEditorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { addresses, isHydrated, error: addressError, reload } = useAddresses();
   const { state: auth, continueAsGuest, retrySession } = useAuth();
+  const { typed: typedPincode } = useDeliveryPincode();
 
   const isNew = id === 'new';
   const existing = addresses.find((address) => address.id === id);
-  const title = isNew ? 'New Address' : 'Edit Address';
+  const title = isNew ? 'New address' : 'Edit address';
 
   if (auth.status === 'error') return <Screen edges={SCREEN_EDGES}><ErrorState error={auth.error} onRetry={retrySession} /></Screen>;
 
@@ -99,6 +101,7 @@ export function AddressEditorScreen() {
           ? { ...existing }
           : {
               ...emptyCheckoutDetails,
+              pincode: typedPincode ?? '',
               fullName: auth.status === 'signedIn' ? auth.account.fullName ?? '' : '',
               phone: auth.status === 'signedIn' ? auth.account.mobile ?? '' : '',
               label: addresses.length === 0 ? 'Home' : 'Other',

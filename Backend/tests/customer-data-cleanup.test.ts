@@ -18,6 +18,7 @@ describe('customer data left on the phone at sign-out', () => {
       [
         StorageKeys.cart, StorageKeys.wishlist, StorageKeys.addresses, StorageKeys.checkoutDetails,
         StorageKeys.trackedOrders, StorageKeys.pendingOrder, StorageKeys.legacyPendingOrder, StorageKeys.legacyLocalOrders,
+        StorageKeys.deliveryPincode, StorageKeys.recentSearches,
       ].sort()
     );
     // Every key is one or the other, so a new key cannot be forgotten.

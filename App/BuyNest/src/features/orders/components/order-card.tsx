@@ -1,12 +1,16 @@
+import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Icon } from '@/components/ui/icon';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/features/orders/components/status-badges';
 import type { OrderDetail } from '@/features/orders/order-reducer';
+import { ORDER_STATUS_DISPLAY } from '@/features/orders/order-status';
 import { useTheme } from '@/hooks/use-theme';
-import type { TrackedOrder } from '@/types/order';
+import { resolveMediaUrl } from '@/services/api/config';
+import type { OrderItem, TrackedOrder } from '@/types/order';
 import { formatDateTime } from '@/utils/date';
 import { formatCurrency } from '@/utils/money';
 
@@ -24,11 +28,20 @@ type OrderCardProps = {
 export function OrderCard({ tracked, detail }: OrderCardProps) {
   const theme = useTheme();
   const order = detail?.order;
+  const firstItem = order?.items[0];
+  const moreProducts = order ? order.items.length - 1 : 0;
+  const moreLabel = moreProducts > 0 ? `and ${moreProducts} more ${moreProducts === 1 ? 'product' : 'products'}` : null;
 
   return (
     <Link href={{ pathname: '/orders/[id]', params: { id: tracked.orderNumber } }} asChild>
       {/* Link's asChild overrides a function `style`, so pressed feedback lives on the inner View. */}
-      <Pressable accessibilityLabel={`Order ${tracked.orderNumber}`}>
+      <Pressable
+        accessibilityLabel={[
+          firstItem?.productName,
+          moreLabel,
+          `Order ${tracked.orderNumber}`,
+          order ? ORDER_STATUS_DISPLAY[order.orderStatus].label : null,
+        ].filter(Boolean).join(', ')}>
         {({ pressed }) => (
           <View
             style={[
@@ -36,29 +49,36 @@ export function OrderCard({ tracked, detail }: OrderCardProps) {
               { backgroundColor: theme.surface, borderColor: theme.border },
               pressed && styles.pressed,
             ]}>
-            <View style={styles.row}>
-              <AppText variant="bodyStrong" style={styles.grow}>
-                {tracked.orderNumber}
-              </AppText>
-              {order ? (
-                <AppText variant="bodyStrong">{formatCurrency(order.grandTotal)}</AppText>
-              ) : null}
-            </View>
-
-            {order ? (
+            {order && firstItem ? (
               <>
-                <AppText variant="caption" color="textSecondary">
-                  {formatDateTime(order.createdAt)} · {countItems(order.items)}
-                </AppText>
+                <View style={styles.product}>
+                  <OrderPhoto item={firstItem} />
+                  <View style={styles.grow}>
+                    <AppText variant="bodyStrong" numberOfLines={2}>
+                      {firstItem.productName}
+                    </AppText>
+                    {moreLabel ? <AppText variant="caption">{moreLabel}</AppText> : null}
+                    <AppText variant="caption" color="textSecondary">
+                      {formatDateTime(order.createdAt)} · {countItems(order.items)}
+                    </AppText>
+                  </View>
+                  <AppText variant="bodyStrong">{formatCurrency(order.grandTotal)}</AppText>
+                </View>
                 <View style={styles.badges}>
                   <OrderStatusBadge status={order.orderStatus} />
-                  <PaymentStatusBadge status={order.paymentStatus} />
+                  <PaymentStatusBadge order={order} />
                 </View>
+                <AppText variant="caption" color="textSecondary">
+                  {tracked.orderNumber}
+                </AppText>
               </>
             ) : (
-              <AppText variant="caption" color="textSecondary">
-                {formatDateTime(tracked.createdAt)}
-              </AppText>
+              <>
+                <AppText variant="bodyStrong">{tracked.orderNumber}</AppText>
+                <AppText variant="caption" color="textSecondary">
+                  {formatDateTime(tracked.createdAt)}
+                </AppText>
+              </>
             )}
 
             {detail?.error ? (
@@ -78,6 +98,21 @@ export function OrderCard({ tracked, detail }: OrderCardProps) {
         )}
       </Pressable>
     </Link>
+  );
+}
+
+/** The photo kept with the order, or an icon when the product had none. */
+function OrderPhoto({ item }: { item: OrderItem }) {
+  const theme = useTheme();
+
+  return (
+    <View style={[styles.photo, { backgroundColor: theme.primarySoft }]}>
+      {item.productImage ? (
+        <Image source={{ uri: resolveMediaUrl(item.productImage) }} contentFit="cover" style={StyleSheet.absoluteFill} />
+      ) : (
+        <Icon name="orders" size={28} color="primary" />
+      )}
+    </View>
   );
 }
 
@@ -104,6 +139,20 @@ const styles = StyleSheet.create({
   },
   grow: {
     flex: 1,
+    gap: Spacing.half,
+  },
+  product: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  photo: {
+    width: 64,
+    height: 64,
+    borderRadius: Radius.medium,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   badges: {
     flexDirection: 'row',

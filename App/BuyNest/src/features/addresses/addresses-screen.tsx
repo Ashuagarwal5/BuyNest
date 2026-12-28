@@ -62,7 +62,7 @@ export function AddressesScreen() {
   if (auth.status === 'signedOut' && auth.reason === 'expired') {
     return (
       <Screen edges={SCREEN_EDGES}>
-        <Stack.Screen options={{ title: 'Saved Addresses' }} />
+        <Stack.Screen options={{ title: 'Saved addresses' }} />
         <EmptyState icon="location" title="Sign in again" message="Your session ended. Sign in to access your account addresses."
           actionLabel="Sign in" onAction={() => router.push('/sign-in')} />
         <View style={styles.footer}><PrimaryButton title="Continue as guest" onPress={continueAsGuest} /></View>
@@ -72,7 +72,7 @@ export function AddressesScreen() {
 
   return (
     <Screen edges={SCREEN_EDGES}>
-      <Stack.Screen options={{ title: 'Saved Addresses' }} />
+      <Stack.Screen options={{ title: 'Saved addresses' }} />
       {!isHydrated ? (
         <LoadingState />
       ) : (

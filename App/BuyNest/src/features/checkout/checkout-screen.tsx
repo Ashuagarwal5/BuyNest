@@ -40,6 +40,7 @@ import { useDeliveryCheck } from '@/features/checkout/use-delivery-check';
 import { type CouponState, judgeCoupon, recallCoupon, rememberCoupon } from '@/features/checkout/coupons';
 import { PaymentMethodSection } from '@/features/checkout/components/payment-method-section';
 import { SavedAddressPicker } from '@/features/checkout/components/saved-address-picker';
+import { useDeliveryPincode } from '@/features/delivery/delivery-pincode-context';
 import { OrderItemRow } from '@/features/orders/components/order-item-row';
 import { UnconfirmedOrderNotice } from '@/features/orders/components/unconfirmed-order-notice';
 import { useOrders } from '@/features/orders/order-context';
@@ -73,7 +74,7 @@ function describeSubmitError(error: ApiError): string {
     case 'OUT_OF_STOCK':
     case 'PRODUCT_UNAVAILABLE':
     case 'PRODUCT_NOT_FOUND':
-      return `${error.message} Please go back and update your cart.`;
+      return `${error.message} Please go back and update your bag.`;
     case 'MINIMUM_ORDER_NOT_MET': {
       const details = error.details as { shortfallPaise?: unknown } | undefined;
       return typeof details?.shortfallPaise === 'number'
@@ -96,8 +97,8 @@ export function CheckoutScreen() {
         <EmptyState icon="account" title={state.reason === 'expired' ? 'Your sign-in has ended' : 'Login required'}
           message="Please log in or create an account to continue with your order."
           actionLabel="Login" onAction={() => router.push({ pathname: '/sign-in', params: { next: 'checkout' } })} />
-        <PrimaryButton title="Create Account" variant="secondary" onPress={() => router.push({ pathname: '/register', params: { next: 'checkout' } })} />
-        <PrimaryButton title="Continue Shopping" variant="secondary" onPress={() => router.dismissTo('/')} />
+        <PrimaryButton title="Create account" variant="secondary" onPress={() => router.push({ pathname: '/register', params: { next: 'checkout' } })} />
+        <PrimaryButton title="Continue shopping" variant="secondary" onPress={() => router.dismissTo('/')} />
       </Screen>
     );
   }
@@ -121,6 +122,7 @@ function CheckoutForm({ account, token }: { account: Account | null; token: stri
   const areaList = useApiData('delivery-areas', fetchDeliveryAreas);
   const { addresses, isHydrated: addressesReady, error: addressesError, reload: reloadAddresses, add: addAddress } = useAddresses();
 
+  const { typed: typedPincode } = useDeliveryPincode();
   const [details, setDetails] = useState<CheckoutDetails>(emptyCheckoutDetails);
   const [touched, setTouched] = useState<Partial<Record<CheckoutField, boolean>>>({});
   const [hasSubmitted, setHasSubmitted] = useState(false);
@@ -165,7 +167,12 @@ function CheckoutForm({ account, token }: { account: Account | null; token: stri
       setDetails(toCheckoutDetails(preferred));
       setSelectedAddressId(preferred.id);
     } else if (account && !hasEdited.current) {
-      setDetails((current) => ({ ...current, fullName: account.fullName ?? '', phone: account.mobile ?? '' }));
+      setDetails((current) => ({
+        ...current,
+        fullName: account.fullName ?? '',
+        phone: account.mobile ?? '',
+        pincode: current.pincode || (typedPincode ?? ''),
+      }));
     }
   });
   useEffect(() => {
@@ -238,7 +245,7 @@ function CheckoutForm({ account, token }: { account: Account | null; token: stri
         </View>
         <EmptyState
           icon="cart"
-          title="Your cart is empty"
+          title="Your bag is empty"
           message="Add some products before checking out."
           actionLabel="Start shopping"
           onAction={() => router.dismissTo('/')}
@@ -495,7 +502,7 @@ function CheckoutForm({ account, token }: { account: Account | null; token: stri
           ) : null}
 
           <SectionCard title="Your order">
-            <PrimaryButton title="Edit cart" variant="secondary" size="small" onPress={() => router.back()} />
+            <PrimaryButton title="Edit bag" variant="secondary" size="small" onPress={() => router.back()} />
             {lines.map((line) => (
               <View key={cartProductKey(line.product)} style={styles.line}>
                 <OrderItemRow

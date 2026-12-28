@@ -12,7 +12,14 @@ import { formatCurrency } from '@/utils/money';
  * Whether DoorKart delivers to the address typed so far, in plain words: the area and its charge, "not in our area
  * yet", or a note that the shop will call to confirm the address. Nothing until the pincode is complete.
  */
-export function ServiceabilityNotice({ check }: { check: ApiData<DeliveryCheck | null> }) {
+export function ServiceabilityNotice({
+  check,
+  chargeNote = 'the exact charge shows below',
+}: {
+  check: ApiData<DeliveryCheck | null>;
+  /** Where the customer sees the exact charge. */
+  chargeNote?: string;
+}) {
   const theme = useTheme();
   if (check.status === 'success' && check.data === null) return null;
 
@@ -46,7 +53,7 @@ export function ServiceabilityNotice({ check }: { check: ApiData<DeliveryCheck |
     `We deliver here: ${result.area.name}`,
     result.pinRequired
       ? `Usually ${charge}. We deliver only near the shop here, so the shop will call you to confirm the address before your order goes ahead.`
-      : `Usually ${charge}; the exact charge shows below.`
+      : `Usually ${charge}; ${chargeNote}.`
   );
 }
 

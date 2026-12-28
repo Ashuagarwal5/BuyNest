@@ -47,14 +47,15 @@ export function CartItem({ line }: CartItemProps) {
           onIncrement={() => increment(product)}
           onDecrement={() => decrement(product)}
           canIncrement={quantity < product.stockQuantity}
-          decrementRemoves={decreaseRemoves(product)}
+          // At the smallest quantity "−" stops; the bin on the right removes the item.
+          canDecrement={!decreaseRemoves(product)}
         />
       </View>
 
       <View style={styles.trailing}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${product.name} from cart`}
+          accessibilityLabel={`Remove ${product.name} from bag`}
           onPress={() => removeItem(cartProductKey(product))}
           hitSlop={Spacing.three}
           style={({ pressed }) => pressed && styles.pressed}>

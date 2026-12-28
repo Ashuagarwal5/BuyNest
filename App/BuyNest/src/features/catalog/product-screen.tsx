@@ -196,8 +196,8 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
             {quantityInCart > 0 ? (
               <AppText variant="caption" color="textSecondary" accessibilityLiveRegion="polite">
                 {canAdd
-                  ? `${quantityInCart} already in your cart`
-                  : `All ${quantityInCart} available are in your cart`}
+                  ? `${quantityInCart} already in your bag`
+                  : `All ${quantityInCart} available are in your bag`}
               </AppText>
             ) : null}
           </View>
@@ -213,7 +213,7 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
       <View style={[styles.purchaseBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.subtotal}>
           <AppText variant="caption" color="textSecondary" style={styles.action}>
-            {canAdd ? `${quantity} ${quantityLabel} · Subtotal` : quantityInCart > 0 ? `${quantityInCart} in your cart` : 'Currently unavailable'}
+            {canAdd ? `${quantity} ${quantityLabel} · Subtotal` : quantityInCart > 0 ? `${quantityInCart} in your bag` : 'Currently unavailable'}
           </AppText>
           {canAdd || quantityInCart > 0 ? <AppText variant="bodyStrong">{formatCurrency(selectedProduct.sellingPrice * (canAdd ? quantity : quantityInCart))}</AppText> : null}
         </View>
@@ -235,7 +235,7 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
           </View>
         ) : <View style={styles.action}>
           <PrimaryButton
-            title={canAdd ? 'Add to cart' : quantityInCart > 0 ? 'Already in cart' : 'Unavailable'}
+            title={canAdd ? 'Add to bag' : quantityInCart > 0 ? 'Already in bag' : 'Unavailable'}
             variant="secondary"
             disabled={!canAdd}
             onPress={addSelectedToCart}
@@ -243,7 +243,7 @@ function ProductDetails({ product, isRefreshing, onRefresh }: ProductDetailsProp
         </View>}
         {offersNotify && quantityInCart === 0 ? null : <View style={styles.action}>
           <PrimaryButton
-            title={!canAdd && quantityInCart > 0 ? 'View cart' : 'Buy now'}
+            title={!canAdd && quantityInCart > 0 ? 'View bag' : 'Buy now'}
             disabled={!canAdd && quantityInCart === 0}
             onPress={buyNow}
           />

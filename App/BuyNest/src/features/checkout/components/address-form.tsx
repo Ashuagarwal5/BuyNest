@@ -43,7 +43,7 @@ export function AddressForm({ details, errors, onChange, onBlur, onPinChange, co
     <>
       <SectionCard title="Contact details">
         <FormField
-          label="Full Name"
+          label="Full name"
           placeholder="Name of the person receiving the order"
           autoCapitalize="words"
           autoComplete="name"
@@ -55,7 +55,7 @@ export function AddressForm({ details, errors, onChange, onBlur, onPinChange, co
         />
         <FormField
           ref={phoneRef}
-          label="Mobile Number"
+          label="Mobile number"
           placeholder="10-digit mobile number"
           keyboardType="phone-pad"
           autoComplete="tel"

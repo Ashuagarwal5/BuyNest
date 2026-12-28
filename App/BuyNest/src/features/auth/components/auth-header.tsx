@@ -44,7 +44,7 @@ export function AuthHeader({ title, subtitle, eyebrow, showCartNote = false, chi
         <View style={[styles.note, { backgroundColor: theme.primarySoft }]}>
           <Icon name="cart" size={18} color="primary" />
           <AppText variant="captionStrong" color="primary" style={styles.noteText}>
-            Your cart is saved. Sign in to continue checkout.
+            Your bag is saved. Sign in to continue checkout.
           </AppText>
         </View>
       ) : null}

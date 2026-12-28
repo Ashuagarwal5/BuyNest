@@ -44,8 +44,8 @@ export function AccountScreen() {
   const themeLabel = THEME_OPTIONS.find(option => option.value === themePreference)?.title ?? 'Light';
 
   const rows: AccountRow[] = [
-    { key: 'orders', icon: 'orders', title: 'My Orders', detail: 'Track purchases and deliveries', accessibilityLabel: 'My orders', onPress: () => router.navigate('/orders') },
-    { key: 'reviews', icon: 'star', title: 'My Reviews', detail: 'Ratings & feedback', accessibilityLabel: 'My reviews', onPress: () => router.push('/my-reviews') },
+    { key: 'orders', icon: 'orders', title: 'My orders', detail: 'Track purchases and deliveries', accessibilityLabel: 'My orders', onPress: () => router.navigate('/orders') },
+    { key: 'reviews', icon: 'star', title: 'My reviews', detail: 'Ratings & feedback', accessibilityLabel: 'My reviews', onPress: () => router.push('/my-reviews') },
     {
       key: 'notifications',
       icon: 'bell',
@@ -57,7 +57,7 @@ export function AccountScreen() {
     {
       key: 'wishlist',
       icon: null,
-      title: 'My Wishlist',
+      title: 'My wishlist',
       detail: wishlistCount === 0 ? 'Nothing saved' : `${wishlistCount} saved`,
       accessibilityLabel: `My Wishlist, ${wishlistCount} saved`,
       onPress: () => router.push('/wishlist'),
@@ -74,7 +74,7 @@ export function AccountScreen() {
     {
       key: 'addresses',
       icon: 'location',
-      title: 'Saved Addresses',
+      title: 'Saved addresses',
       detail: addresses.length === 0 ? 'None saved' : `${addresses.length} saved`,
       accessibilityLabel: `Saved Addresses, ${addresses.length} saved`,
       onPress: () => router.push('/addresses'),
@@ -82,7 +82,7 @@ export function AccountScreen() {
     {
       key: 'help',
       icon: 'help',
-      title: 'Help & Support',
+      title: 'Help & support',
       detail: 'Contact the shop',
       accessibilityLabel: 'Help and Support',
       onPress: () => router.push('/help'),
