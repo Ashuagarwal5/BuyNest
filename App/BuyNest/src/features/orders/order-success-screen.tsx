@@ -52,7 +52,7 @@ export function OrderSuccessScreen() {
             icon="orders"
             title="Order not found"
             message="This order was not placed from this device, so it cannot be opened here."
-            actionLabel="Continue Shopping"
+            actionLabel="Continue shopping"
             onAction={goHome}
           />
         )}
@@ -70,16 +70,16 @@ export function OrderSuccessScreen() {
             <Icon name="success" size={48} color="primary" />
           </View>
           <AppText variant="title" style={styles.centerText}>
-            Order Placed Successfully
+            Order placed
           </AppText>
           <AppText color="textSecondary" style={styles.centerText}>
             Thank you, {order.customerName}. We will confirm your order shortly.
           </AppText>
         </View>
 
-        <SectionCard title="Order Summary">
+        <SectionCard title="Order summary">
           <View style={styles.row}>
-            <AppText color="textSecondary">Order Number</AppText>
+            <AppText color="textSecondary">Order number</AppText>
             <AppText variant="bodyStrong">{order.orderNumber}</AppText>
           </View>
           <View style={styles.row}>
@@ -96,19 +96,19 @@ export function OrderSuccessScreen() {
           </View>
         </SectionCard>
 
-        <SectionCard title="Delivering To">
+        <SectionCard title="Delivering to">
           <OrderAddress recipientName={order.customerName} address={order.deliveryAddress} />
         </SectionCard>
 
         <View style={styles.actions}>
           {/* replace: Back from the order should not land on this confirmation again. */}
           <PrimaryButton
-            title="View Order"
+            title="View order"
             onPress={() =>
               router.replace({ pathname: '/orders/[id]', params: { id: order.orderNumber } })
             }
           />
-          <PrimaryButton title="Continue Shopping" variant="secondary" onPress={goHome} />
+          <PrimaryButton title="Continue shopping" variant="secondary" onPress={goHome} />
         </View>
       </ScrollView>
       {isCelebrating ? (

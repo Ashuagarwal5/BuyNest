@@ -28,7 +28,7 @@ const FAQ: { question: string; answer: string }[] = [
   {
     question: 'How do I place an order?',
     answer:
-      'Add products to your cart, open the cart and tap Checkout. Enter your name, mobile number and delivery address, choose your delivery area, and tap Place Order.',
+      'Add products to your bag, open the bag and tap Checkout. Enter your name, mobile number and delivery address, choose your delivery area, and tap Place Order.',
   },
   {
     question: 'How do I pay?',
@@ -82,7 +82,7 @@ export function HelpScreen() {
   if (shop.status === 'loading') {
     return (
       <Screen edges={SCREEN_EDGES}>
-        <Stack.Screen options={{ title: 'Help & Support' }} />
+        <Stack.Screen options={{ title: 'Help & support' }} />
         <LoadingState />
       </Screen>
     );
@@ -90,7 +90,7 @@ export function HelpScreen() {
   if (shop.status === 'error') {
     return (
       <Screen edges={SCREEN_EDGES}>
-        <Stack.Screen options={{ title: 'Help & Support' }} />
+        <Stack.Screen options={{ title: 'Help & support' }} />
         <ErrorState error={shop.error} onRetry={shop.reload} />
       </Screen>
     );
@@ -98,7 +98,7 @@ export function HelpScreen() {
 
   return (
     <Screen edges={SCREEN_EDGES}>
-      <Stack.Screen options={{ title: 'Help & Support' }} />
+      <Stack.Screen options={{ title: 'Help & support' }} />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={

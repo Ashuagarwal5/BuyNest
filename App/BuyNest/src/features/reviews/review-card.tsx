@@ -4,7 +4,7 @@ import { SectionCard } from '@/components/ui/section-card';
 import type { Review } from '@/services/api/reviews-api';
 
 export function ReviewCard({ review, children }: { review: Review; children?: React.ReactNode }) {
-  const origin = review.origin === 'IMPORTED' ? 'Imported review' : review.origin === 'ADMIN_ENTERED' ? 'Shop-entered review' : review.verifiedPurchase ? 'Verified Purchase' : 'Unverified purchase';
+  const origin = review.origin === 'IMPORTED' ? 'Imported review' : review.origin === 'ADMIN_ENTERED' ? 'Shop-entered review' : review.verifiedPurchase ? 'Verified purchase' : 'Unverified purchase';
   return <SectionCard title={review.title}>
     <AppText color="accent" accessibilityLabel={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</AppText>
     <AppText>{review.content}</AppText>

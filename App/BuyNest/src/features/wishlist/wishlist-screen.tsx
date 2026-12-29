@@ -27,7 +27,7 @@ export function WishlistScreen() {
 
   return (
     <Screen edges={SCREEN_EDGES}>
-      <Stack.Screen options={{ title: 'My Wishlist' }} />
+      <Stack.Screen options={{ title: 'My wishlist' }} />
       {isHydrated ? <SavedProducts /> : <LoadingState />}
     </Screen>
   );

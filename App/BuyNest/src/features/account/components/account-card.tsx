@@ -47,7 +47,7 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
   const confirmDelete = () =>
     Alert.alert(
       'Delete your account?',
-      'This removes your sign-in and cannot be undone, and clears your cart, wishlist and saved details from this phone. Orders you have already placed stay with the shop so it can deliver them.',
+      'This removes your sign-in and cannot be undone, and clears your bag, wishlist and saved details from this phone. Orders you have already placed stay with the shop so it can deliver them.',
       [
         { text: 'Keep my account', style: 'cancel' },
         { text: 'Delete account', style: 'destructive', onPress: () => void run(deleteAccount, 'Delete account and remove it') },
@@ -100,8 +100,8 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
             <PrimaryButton title="Sign out" variant="secondary" loading={isBusy} onPress={() => void run(signOut, 'Sign out and remove it')} />
             <AppText variant="caption" color="textSecondary">
               {isInAccount
-                ? 'Signing out clears your cart and saved details from this phone. Your wishlist stays in your account.'
-                : 'Signing out clears your cart, wishlist and saved details from this phone.'}
+                ? 'Signing out clears your bag and saved details from this phone. Your wishlist stays in your account.'
+                : 'Signing out clears your bag, wishlist and saved details from this phone.'}
             </AppText>
             <PrimaryButton title="Delete my account" variant="danger" disabled={isBusy} onPress={confirmDelete} />
           </> : null}

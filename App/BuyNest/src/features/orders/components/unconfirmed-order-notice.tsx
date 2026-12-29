@@ -50,7 +50,7 @@ export function UnconfirmedOrderNotice({ navigation = 'push' }: UnconfirmedOrder
 
     if (result.kind === 'FAILED') {
       setOutcome(
-        `Your earlier order was not placed. ${result.error.message} You can update your cart and order again.`
+        `Your earlier order was not placed. ${result.error.message} You can update your bag and order again.`
       );
     } else if (result.kind === 'UNKNOWN') {
       setOutcome(`${result.error.message} We still could not confirm your order.`);

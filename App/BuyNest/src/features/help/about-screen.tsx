@@ -21,7 +21,7 @@ export function AboutScreen() {
   const links =
     shop.status === 'success'
       ? [
-          { label: 'Privacy Policy', url: shop.data.privacyPolicyUrl },
+          { label: 'Privacy policy', url: shop.data.privacyPolicyUrl },
           { label: 'Terms of Service', url: shop.data.termsUrl },
         ].flatMap((link) => (link.url ? [{ label: link.label, url: link.url }] : []))
       : [];

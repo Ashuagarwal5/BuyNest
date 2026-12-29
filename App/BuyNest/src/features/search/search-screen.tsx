@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -9,6 +10,8 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { Screen } from '@/components/ui/screen';
 import { MinTouchTarget, Radius, Spacing, Typography } from '@/constants/theme';
 import { ProductCard } from '@/features/catalog/components/product-card';
+import { SearchSuggestions } from '@/features/search/components/search-suggestions';
+import { useRecentSearches } from '@/features/search/use-recent-searches';
 import { useApiData } from '@/hooks/use-api-data';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
@@ -29,6 +32,26 @@ export function SearchScreen() {
   // Clearing the box resets at once; only a new search term waits for the pause.
   const term = typed === '' ? '' : settled;
 
+  const { terms: recent, remember, clear: clearRecent } = useRecentSearches();
+  // The search on screen when the customer opens a product or goes back is the one they meant;
+  // the half-typed words before it are not worth keeping.
+  const found = useRef<string | null>(null);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (found.current) remember(found.current);
+      },
+      [remember]
+    )
+  );
+  const handleTyping = (value: string) => {
+    found.current = null;
+    setText(value);
+  };
+  const handleFound = useCallback((searched: string) => {
+    found.current = searched;
+  }, []);
+
   return (
     <Screen edges={SCREEN_EDGES}>
       <View style={styles.inputRow}>
@@ -37,7 +60,10 @@ export function SearchScreen() {
           <TextInput
             autoFocus
             value={text}
-            onChangeText={setText}
+            onChangeText={handleTyping}
+            onSubmitEditing={() => {
+              if (typed.length >= MIN_SEARCH_LENGTH) remember(typed);
+            }}
             accessibilityLabel="Search products"
             placeholder="Search stationery, toys, gifts..."
             placeholderTextColor={theme.textSecondary}
@@ -50,7 +76,7 @@ export function SearchScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Clear search"
-              onPress={() => setText('')}
+              onPress={() => handleTyping('')}
               hitSlop={Spacing.two}
               style={styles.clear}>
               <Icon name="close" size={22} color="textSecondary" />
@@ -59,27 +85,30 @@ export function SearchScreen() {
         </View>
       </View>
 
-      {term.length < MIN_SEARCH_LENGTH ? (
+      {typed.length === 0 ? (
+        <SearchSuggestions recent={recent} onSearch={handleTyping} onClearRecent={clearRecent} />
+      ) : term.length < MIN_SEARCH_LENGTH ? (
         <EmptyState
           icon="search"
           title="Search DoorKart"
-          message={
-            typed.length === 0
-              ? 'Find stationery, gifts, toys, sports and decoration items.'
-              : `Type at least ${MIN_SEARCH_LENGTH} characters to search.`
-          }
+          message={`Type at least ${MIN_SEARCH_LENGTH} characters to search.`}
         />
       ) : (
         // Keyed by the term so each search starts fresh and a slow old reply cannot win.
-        <SearchResults key={term} term={term} />
+        <SearchResults key={term} term={term} onFound={handleFound} />
       )}
     </Screen>
   );
 }
 
-function SearchResults({ term }: { term: string }) {
+function SearchResults({ term, onFound }: { term: string; onFound: (term: string) => void }) {
   const theme = useTheme();
   const results = useApiData(`search:${term}`, (signal) => fetchProducts({ search: term }, signal));
+
+  const hasResults = results.status === 'success' && results.data.length > 0;
+  useEffect(() => {
+    if (hasResults) onFound(term);
+  }, [hasResults, onFound, term]);
 
   if (results.status === 'loading') {
     return <LoadingState />;

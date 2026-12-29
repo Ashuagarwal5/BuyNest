@@ -28,6 +28,10 @@ export const StorageKeys = {
   themePreference: "doorkart:theme-preference:v1",
   /** Orders created on-device before the backend existed. Read-only; never sent anywhere. */
   legacyLocalOrders: "doorkart:orders:v1",
+  /** The pincode the customer typed on Home to see whether we deliver there. */
+  deliveryPincode: "doorkart:delivery-pincode:v1",
+  /** What the customer searched for, newest first. */
+  recentSearches: "doorkart:recent-searches:v1",
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

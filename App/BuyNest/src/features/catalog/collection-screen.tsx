@@ -9,7 +9,7 @@ import type { ProductFilter } from '@/services/api/catalog-api';
 /** The lists behind the "View all" buttons on the home screen. */
 const COLLECTIONS: Record<string, { title: string; filter: ProductFilter; empty: string }> = {
   popular: { title: 'Our picks', filter: { featured: true }, empty: 'Our picks will appear here.' },
-  new: { title: 'New Arrivals', filter: { isNew: true }, empty: 'New arrivals will appear here.' },
+  new: { title: 'New arrivals', filter: { isNew: true }, empty: 'New arrivals will appear here.' },
 };
 
 const SCREEN_EDGES = ['left', 'right'] as const;
