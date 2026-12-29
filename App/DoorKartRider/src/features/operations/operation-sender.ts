@@ -10,6 +10,7 @@
  */
 import { Strings } from '../../constants/strings';
 import { ApiError, toApiError } from '../../services/api/rider-errors';
+import type { Verification } from '../../types/rider';
 import {
   afterError, afterLookup, canDismiss, type LookupAnswer, needsShop, newOperation, nextTryAt, type Operation, type OperationDraft, pendingFor, reportOf,
   requestOf, sending, taskChanged,
@@ -17,7 +18,7 @@ import {
 import type { OperationStore } from './operation-store-protocol';
 
 /** What the server said about the task when it recorded an update. Null when it is not the rider's any more. */
-export type ActionAnswer = { attemptKey: string | null; orderStatus: string | null; cashInHandPaise: number };
+export type ActionAnswer = { attemptKey: string | null; orderStatus: string | null; verification: Verification | null; cashInHandPaise: number };
 export type ReportAnswer = LookupAnswer & { result: string };
 
 export type SenderApi = {

@@ -10,7 +10,8 @@ export type RiderSession = {
   apiVersion: number;
 };
 
-export type TaskItem = { productName: string; packLabel: string | null; quantity: number };
+/** `openBox`: the customer may look at it before accepting and paying. */
+export type TaskItem = { productName: string; packLabel: string | null; quantity: number; openBox: boolean };
 
 /** Where and to whom: the same fields on a delivery and in a pickup's order. */
 export type TaskPlace = {
@@ -33,6 +34,23 @@ export type TaskPlace = {
 export const DELIVERY_STATUSES = ['PLACED', 'CONFIRMED', 'PACKED', 'OUT_FOR_DELIVERY'] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
+export const CODE_RULES = ['OPTIONAL', 'REQUIRED'] as const;
+export const CODE_STATES = ['NOT_SENT', 'SENT', 'VERIFIED', 'EXPIRED', 'LOCKED'] as const;
+
+/** Where the customer's delivery code stands. The code itself is never sent to a rider. */
+export type Verification = {
+  rule: (typeof CODE_RULES)[number];
+  state: (typeof CODE_STATES)[number];
+  /** False for an order without a DoorKart account: nobody could see a code, so the shop has to help. */
+  canSend: boolean;
+  /** CODE, or SHOP_ASSISTED when the shop confirmed it by phone. */
+  verifiedBy: string | null;
+  expiresAt: string | null;
+  triesLeft: number | null;
+  /** PENDING, SENT or FAILED. */
+  emailStatus: string | null;
+};
+
 export type Delivery = TaskPlace & {
   id: string;
   orderNumber: string;
@@ -43,6 +61,8 @@ export type Delivery = TaskPlace & {
   cashRisk: boolean;
   /** Null from a server older than version 2, which the app only reads from. */
   attemptKey: string | null;
+  /** Null when no delivery code applies: the shop does not use them, or the order is not on its way. */
+  verification: Verification | null;
 };
 
 export type Pickup = {

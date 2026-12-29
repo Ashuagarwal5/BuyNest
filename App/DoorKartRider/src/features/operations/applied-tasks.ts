@@ -14,14 +14,17 @@ export type AppliedTasks = ReadonlyMap<string, AppliedTask>;
 export function withApplied(today: Today, loadedAt: number, applied: AppliedTasks): Today {
   const newer = new Map([...applied].filter(([, task]) => task.at >= loadedAt));
   if (newer.size === 0) return today;
-  // Started: still the rider's delivery, with the status and the new attempt key from the answer. Without them the
+  // Started: still the rider's delivery, with the status, attempt key and delivery code from the answer. Without them the
   // delivery stays on the list, but nothing can be recorded on it until it has been loaded again.
   const deliveries = today.deliveries.flatMap((delivery) => {
     const task = newer.get(delivery.id);
     if (!task) return [delivery];
     if (task.action !== 'START') return [];
     const orderStatus = DELIVERY_STATUSES.find((status) => status === task.answer?.orderStatus);
-    return [{ ...delivery, orderStatus: orderStatus ?? delivery.orderStatus, attemptKey: orderStatus ? (task.answer?.attemptKey ?? null) : null }];
+    return [{
+      ...delivery, orderStatus: orderStatus ?? delivery.orderStatus, attemptKey: orderStatus ? (task.answer?.attemptKey ?? null) : null,
+      verification: task.answer?.verification ?? null,
+    }];
   });
   const latest = [...newer.values()].filter((task) => task.answer !== null).sort((a, b) => b.at - a.at)[0];
   return {

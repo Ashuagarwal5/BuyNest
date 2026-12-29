@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { AppText } from '@/components/ui/app-text';
@@ -7,33 +8,85 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { ReasonPicker } from '@/components/ui/reason-picker';
 import { SectionCard } from '@/components/ui/section-card';
 import { Strings } from '@/constants/strings';
+import { ItemsCard } from '@/features/deliveries/items-card';
+import { CodeStep } from '@/features/record/code-step';
 import { ConfirmStep } from '@/features/record/confirm-step';
-import { cashCollected, type CashChoice, deliveredDraft, deliveredSteps } from '@/features/record/record-model';
+import { type CheckedCode, type DeliveredStep, deliveredSteps, isCodeDone, latestVerification, openBoxItems } from '@/features/record/door-model';
+import { cashCollected, type CashChoice, deliveredDraft } from '@/features/record/record-model';
+import { useToday } from '@/features/today/today-context';
 import { showsCashWarning } from '@/features/today/today-model';
-import type { Delivery } from '@/types/rider';
+import type { Delivery, Verification } from '@/types/rider';
 import { formatCurrency } from '@/utils/money';
 
-/** Delivered: the cash first, when there is any to collect, then one last look. */
+/**
+ * Delivered, in the order things happen at the door: the customer's code, the look at open-box items, the cash, then
+ * one last look. The screen shows the first step that is not done, so when something changes meanwhile (the shop
+ * helped, a refund made the code void), the rider is at the right one again.
+ */
 export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSaved: (id: string) => void }) {
-  const [stepIndex, setStepIndex] = useState(0);
+  const router = useRouter();
+  const today = useToday();
+  const [checked, setChecked] = useState<CheckedCode | null>(null);
+  const [isCodeSkipped, setIsCodeSkipped] = useState(false);
+  const [areItemsAccepted, setAreItemsAccepted] = useState(false);
+  const [isCashDone, setIsCashDone] = useState(false);
   const [choice, setChoice] = useState<CashChoice>('full');
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string>();
   const due = delivery.amountDuePaise;
-  const steps = deliveredSteps(delivery);
   const cash = cashCollected(due, choice, typed);
+  const verification = latestVerification(delivery.verification, today.status === 'success' ? today.loadedAt : 0, checked);
+  const steps = deliveredSteps({ ...delivery, verification });
+  const isDone: Record<DeliveredStep, boolean> = {
+    code: isCodeDone(verification, isCodeSkipped), openBox: areItemsAccepted, cash: isCashDone && cash.ok, confirm: false,
+  };
+  const step = steps.find((entry) => !isDone[entry]);
 
-  if (steps[stepIndex] !== 'cash' && cash.ok) {
+  if (step === 'code' && verification) {
+    return (
+      <CodeStep
+        delivery={delivery}
+        verification={verification}
+        onAnswer={(answer) => setChecked({ verification: answer, at: Date.now() })}
+        onSkip={() => setIsCodeSkipped(true)}
+      />
+    );
+  }
+
+  if (step === 'openBox') {
+    return (
+      <>
+        <Notice tone="info">{Strings.door.lookFirst}</Notice>
+        <ItemsCard title={Strings.door.itemsRow} items={openBoxItems(delivery)} />
+        <PrimaryButton title={Strings.door.accept} onPress={() => setAreItemsAccepted(true)} />
+        <PrimaryButton
+          title={Strings.door.refuse}
+          variant="danger"
+          onPress={() => router.replace({ pathname: '/record/[action]/[id]', params: { action: 'refused', id: delivery.id } })}
+        />
+      </>
+    );
+  }
+
+  if (step !== 'cash' && cash.ok) {
     const left = due - cash.value;
+    // Back to the last step with something to choose. A code that was right is not one; going on without one is.
+    const back = steps.includes('cash') ? () => setIsCashDone(false)
+      : steps.includes('openBox') ? () => setAreItemsAccepted(false)
+        : verification && verification.state !== 'VERIFIED' ? () => setIsCodeSkipped(false) : undefined;
     return (
       <ConfirmStep
         customerName={delivery.customerName}
         amount={due > 0 ? { label: Strings.record.cashLabel, value: formatCurrency(cash.value) } : undefined}
+        rows={[
+          ...(verification ? [{ label: Strings.door.codeRow, value: codeResult(verification) }] : []),
+          ...(steps.includes('openBox') ? [{ label: Strings.door.itemsRow, value: Strings.door.itemsAccepted }] : []),
+        ]}
         note={due <= 0 ? Strings.delivery.nothingDue : left > 0 ? Strings.record.staysDue(formatCurrency(left)) : undefined}
         title={cash.value > 0 ? Strings.record.confirmDelivered(formatCurrency(cash.value)) : Strings.record.confirmDeliveredNoCash}
         draft={deliveredDraft(delivery, cash.value)}
         onSaved={onSaved}
-        onChange={stepIndex > 0 ? () => setStepIndex(stepIndex - 1) : undefined}
+        onChange={back}
       />
     );
   }
@@ -72,7 +125,12 @@ export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSav
         ) : null}
         <AppText variant="caption" color="textSecondary">{Strings.record.upi}</AppText>
       </SectionCard>
-      <PrimaryButton title={Strings.record.next} onPress={() => (cash.ok ? setStepIndex(stepIndex + 1) : setError(cash.message))} />
+      <PrimaryButton title={Strings.record.next} onPress={() => (cash.ok ? setIsCashDone(true) : setError(cash.message))} />
     </>
   );
+}
+
+function codeResult({ state, verifiedBy }: Verification): string {
+  if (state !== 'VERIFIED') return Strings.door.codeSkipped;
+  return verifiedBy === 'SHOP_ASSISTED' ? Strings.door.codeByShop : Strings.door.codeRight;
 }

@@ -27,8 +27,8 @@ function lookOf(operation: Operation | undefined): Look {
   }
 }
 
-/** What became of an update the rider just confirmed. It stays correct while the app keeps trying. */
-export function RecordResult({ id, summary }: { id: string; summary: string }) {
+/** What became of an update the rider just confirmed. It stays correct while the app keeps trying. `note`: what to do next. */
+export function RecordResult({ id, summary, note }: { id: string; summary: string; note?: string }) {
   const router = useRouter();
   const theme = useTheme();
   const { operations } = useOperations();
@@ -44,6 +44,7 @@ export function RecordResult({ id, summary }: { id: string; summary: string }) {
           <AppText variant="title" style={styles.centered}>{look.title}</AppText>
           <AppText style={styles.centered}>{summary}</AppText>
           {look.message ? <AppText color="textSecondary" style={styles.centered}>{look.message}</AppText> : null}
+          {note ? <AppText variant="bodyStrong" color="accentStrong" style={styles.centered}>{note}</AppText> : null}
         </View>
         {operation && operation.state !== 'SENDING' && (isFinancial(operation) || operation.state === 'REFUSED') ? <PendingCard operation={operation} /> : null}
         <PrimaryButton title={Strings.record.backToToday} onPress={() => router.dismissTo('/')} />

@@ -24,7 +24,16 @@ export const OPERATION_STATES = [
 ] as const;
 export type OperationState = (typeof OPERATION_STATES)[number];
 
-export type OperationBody = { cashCollectedPaise?: number; reason?: string; receiptNumber?: string; note?: string };
+export type OperationBody = {
+  cashCollectedPaise?: number;
+  /** With Delivered: the customer looked at the open-box items and accepts them. */
+  openBoxAccepted?: true;
+  reason?: string;
+  /** With Couldn't deliver: the customer refused the open-box items, so the shop checks them. */
+  openBoxReason?: string;
+  receiptNumber?: string;
+  note?: string;
+};
 
 export type SettlementResult = { resolution: string; recordedAmountPaise: number | null; settledByName: string; settledAt: string };
 
@@ -206,7 +215,8 @@ export function parseOperation(value: unknown): Operation | null {
     && (value.firstSentAt === null || isTime(value.firstSentAt)) && (value.lastTriedAt === null || isTime(value.lastTriedAt))
     && (value.reportedAt === null || isTime(value.reportedAt))
     && (body.cashCollectedPaise === undefined || isCount(body.cashCollectedPaise))
-    && [body.reason, body.receiptNumber, body.note].every((text) => text === undefined || typeof text === 'string')
+    && (body.openBoxAccepted === undefined || body.openBoxAccepted === true)
+    && [body.reason, body.openBoxReason, body.receiptNumber, body.note].every((text) => text === undefined || typeof text === 'string')
     && (problem === null || (isRecord(problem) && isText(problem.code) && typeof problem.message === 'string'))
     && (settlement === null || (isRecord(settlement) && isText(settlement.resolution) && isText(settlement.settledByName) && isTime(settlement.settledAt)
       && (settlement.recordedAmountPaise === null || isCount(settlement.recordedAmountPaise))));

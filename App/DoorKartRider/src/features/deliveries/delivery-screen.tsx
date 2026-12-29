@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Icon } from '@/components/ui/icon';
 import { Notice } from '@/components/ui/notice';
 import { SectionCard } from '@/components/ui/section-card';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -13,6 +14,7 @@ import { PlaceCard } from '@/features/deliveries/place-card';
 import { pendingFor } from '@/features/operations/operation-model';
 import { useOperations } from '@/features/operations/operations-context';
 import { hidesMoney, pendingText } from '@/features/operations/pending-text';
+import { doorNotes } from '@/features/record/door-model';
 import { TaskActions } from '@/features/record/task-actions';
 import { TaskScreen } from '@/features/today/task-screen';
 import { showsCashWarning } from '@/features/today/today-model';
@@ -32,6 +34,7 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
   const { operations } = useOperations();
   const pending = pendingFor(operations, delivery.id);
   const isMoneyHidden = hidesMoney(pending);
+  const notes = pending ? [] : doorNotes(delivery);
   return (
     <>
       <View style={styles.title}>
@@ -57,6 +60,16 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
           <AppText variant="bodyStrong" color="success">{Strings.delivery.nothingDue}</AppText>
         )}
       </SectionCard>
+      {notes.length > 0 ? (
+        <SectionCard title={Strings.door.title}>
+          {notes.map((note) => (
+            <View key={note} accessible style={styles.note}>
+              <Icon name="info" size={20} color="primary" />
+              <AppText style={styles.noteText}>{note}</AppText>
+            </View>
+          ))}
+        </SectionCard>
+      ) : null}
       <TaskActions delivery={delivery} />
     </>
   );
@@ -65,4 +78,6 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
 const styles = StyleSheet.create({
   title: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   rows: { gap: Spacing.one },
+  note: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
+  noteText: { flex: 1 },
 });

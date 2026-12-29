@@ -6,6 +6,17 @@ Android, Expo SDK 58. It talks only to the rider API (`/api/v1/rider`, see `Back
 
 With a server older than `api.version` 3 it only shows work, and points the rider to My day (the admin panel).
 
+## At the door
+
+"Delivered" shows only the steps an order needs (`src/features/record/door-model.ts`): the customer's delivery code,
+the look at open-box items, the cash, and one last look.
+
+- **The code** works only online. It is never kept on the phone, and the app never receives it: the customer reads it out.
+- **Without signal or an account,** the shop confirms by phone. With signal, "Check again" (or returning to the app)
+  shows it. Without signal, the shop records the delivery and its cash itself.
+- **Optional codes** can be skipped; required ones cannot.
+- **Refused open-box items** are recorded with a reason and no cash, and the shop checks the goods.
+
 ## Unfinished updates
 
 What a rider records is an "update" (`src/features/operations`). Its rules:
@@ -38,7 +49,7 @@ Checks: `npm run typecheck` and `npm run lint`. The plain logic is tested by the
 (`Backend/tests/rider-app-*.test.ts`, `rider-api-compat.test.ts`), so those files use relative imports only and never
 import React Native or a package:
 `rider-errors.ts`, `parse.ts`, `rider-parse.ts`, `request-lifecycle.ts`, `today-model.ts`, `expiry.ts`, `api-version.ts`,
-`strings.ts`, `types/rider.ts`, `money.ts`, `date.ts`, `links.ts`, `request-id.ts`, `record-model.ts`, and in
+`strings.ts`, `types/rider.ts`, `money.ts`, `date.ts`, `links.ts`, `request-id.ts`, `record-model.ts`, `door-model.ts`, and in
 `features/operations`: `operation-model.ts`, `operation-store-protocol.ts`, `operation-sender.ts`, `applied-tasks.ts`,
 `pending-text.ts`.
 

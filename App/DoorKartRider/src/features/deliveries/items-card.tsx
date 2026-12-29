@@ -2,6 +2,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { SectionCard } from '@/components/ui/section-card';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { Strings } from '@/constants/strings';
 import { Spacing } from '@/constants/theme';
 import type { TaskItem } from '@/types/rider';
 
@@ -15,6 +17,7 @@ export function ItemsCard({ title, items }: { title: string; items: TaskItem[] }
           <View style={styles.name}>
             <AppText>{item.productName}</AppText>
             {item.packLabel ? <AppText variant="caption" color="textSecondary">{item.packLabel}</AppText> : null}
+            {item.openBox ? <StatusBadge label={Strings.door.openBox} color="primary" /> : null}
           </View>
         </View>
       ))}
@@ -25,5 +28,5 @@ export function ItemsCard({ title, items }: { title: string; items: TaskItem[] }
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: Spacing.two },
   count: { minWidth: 36 },
-  name: { flex: 1 },
+  name: { flex: 1, gap: Spacing.half },
 });

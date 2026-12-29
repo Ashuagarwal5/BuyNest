@@ -7,8 +7,8 @@ import type { LookupAnswer } from '../../features/operations/operation-model';
 import type { ActionAnswer, ReportAnswer } from '../../features/operations/operation-sender';
 import { apiVersionOf } from '../../features/session/api-version';
 import {
-  type CashSummary, DELIVERY_STATUSES, type Delivery, type History, type HistoryEvent, type LedgerEntry, type Page, type Pickup,
-  type Rider, type RiderSession, type ShopContact, type TaskItem, type TaskPlace, type Today,
+  type CashSummary, CODE_RULES, CODE_STATES, DELIVERY_STATUSES, type Delivery, type History, type HistoryEvent, type LedgerEntry, type Page,
+  type Pickup, type Rider, type RiderSession, type ShopContact, type TaskItem, type TaskPlace, type Today, type Verification,
 } from '../../types/rider';
 import {
   asArray, asBoolean, asInteger, asIsoTime, asNullableInteger, asNullableIsoTime, asNullableString, asObject, asOneOf, asString, type JsonObject,
@@ -41,7 +41,23 @@ function parsePlace(dto: JsonObject): TaskPlace {
 
 function parseItem(value: unknown): TaskItem {
   const dto = asObject(value);
-  return { productName: asString(dto.productName), packLabel: asNullableString(dto.packLabel), quantity: asInteger(dto.quantity) };
+  return {
+    productName: asString(dto.productName), packLabel: asNullableString(dto.packLabel), quantity: asInteger(dto.quantity), openBox: optionalBoolean(dto.openBox),
+  };
+}
+
+function parseVerification(value: unknown): Verification | null {
+  if (value === null || value === undefined) return null;
+  const dto = asObject(value);
+  return {
+    rule: asOneOf(dto.rule, CODE_RULES),
+    state: asOneOf(dto.state, CODE_STATES),
+    canSend: asBoolean(dto.canSend),
+    verifiedBy: asNullableString(dto.verifiedBy),
+    expiresAt: asNullableIsoTime(dto.expiresAt),
+    triesLeft: asNullableInteger(dto.triesLeft),
+    emailStatus: asNullableString(dto.emailStatus),
+  };
 }
 
 function parseDelivery(value: unknown): Delivery {
@@ -56,6 +72,7 @@ function parseDelivery(value: unknown): Delivery {
     amountDuePaise: asInteger(dto.amountDuePaise),
     cashRisk: optionalBoolean(dto.cashRisk),
     attemptKey: asNullableString(dto.attemptKey),
+    verification: parseVerification(dto.verification),
   };
 }
 
@@ -171,9 +188,13 @@ export function parseActionAnswer(data: unknown): ActionAnswer {
   return {
     attemptKey: asNullableString(dto.attemptKey),
     orderStatus: dto.order === null || dto.order === undefined ? null : asString(asObject(dto.order).orderStatus),
+    verification: parseVerification(dto.verification),
     cashInHandPaise: asInteger(dto.cashInHandPaise),
   };
 }
+
+/** The answer to sending, checking or looking up a delivery code. */
+export const parseCodeAnswer = (data: unknown): Verification | null => parseVerification(asObject(data).verification);
 
 export function parseLookup(data: unknown): LookupAnswer {
   const dto = asObject(data);

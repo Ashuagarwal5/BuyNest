@@ -6,12 +6,13 @@ import { Strings } from '../../constants/strings';
 import type { Delivery, Pickup } from '../../types/rider';
 import { parseRupees } from '../../utils/money';
 import type { OperationDraft } from '../operations/operation-model';
+import { hasOpenBox } from './door-model';
 
 export type Draft = Omit<OperationDraft, 'riderId'>;
 export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 
 /** The route's names for the screens that record something. */
-export const RECORD_ACTIONS = ['delivered', 'failed', 'picked-up', 'missed'] as const;
+export const RECORD_ACTIONS = ['delivered', 'failed', 'refused', 'picked-up', 'missed'] as const;
 export type RecordAction = (typeof RECORD_ACTIONS)[number];
 
 /** Codes never change, so later versions can send them; today the server gets the text. */
@@ -32,12 +33,21 @@ export const MISSED_REASONS = [
   { code: 'ANOTHER_DAY', text: Strings.reasons.anotherDay },
   { code: 'OTHER', text: Strings.reasons.other },
 ] as const;
-export type ReasonCode = (typeof FAILED_REASONS)[number]['code'] | (typeof MISSED_REASONS)[number]['code'];
+/** Why the customer refused open-box items. The server knows only these codes, and gets the code and the text. */
+export const OPEN_BOX_REASONS = [
+  { code: 'DAMAGED', text: Strings.reasons.damaged },
+  { code: 'WRONG_ITEM', text: Strings.reasons.wrongItem },
+  { code: 'MISSING_PARTS', text: Strings.reasons.missingParts },
+  { code: 'WRONG_QUANTITY', text: Strings.reasons.wrongQuantity },
+  { code: 'REFUSED', text: Strings.reasons.didNotWant },
+] as const;
+export type MissedReason = (typeof MISSED_REASONS)[number]['code'];
+export type OpenBoxReason = (typeof OPEN_BOX_REASONS)[number]['code'];
 
 export const EXTRA_MAX = 120;
 const OTHER_MIN = 5;
 
-export function reasonText(reasons: readonly { code: ReasonCode; text: string }[], code: ReasonCode | null, extra: string): Checked<string> {
+export function reasonText<C extends string>(reasons: readonly { code: C; text: string }[], code: C | null, extra: string): Checked<string> {
   const reason = reasons.find((entry) => entry.code === code);
   const more = extra.trim();
   if (!reason) return { ok: false, message: Strings.record.pickReason };
@@ -57,10 +67,6 @@ export function cashCollected(duePaise: number, choice: CashChoice, typed: strin
   return { ok: true, value: paise };
 }
 
-/** The Delivered screen as steps, so later ones (a delivery code, an open-box check) can go before the cash. */
-export type DeliveredStep = 'cash' | 'confirm';
-export const deliveredSteps = (delivery: Pick<Delivery, 'amountDuePaise'>): DeliveredStep[] => (delivery.amountDuePaise > 0 ? ['cash', 'confirm'] : ['confirm']);
-
 const RECEIPT_MIN = 3;
 export const RECEIPT_MAX = 40;
 
@@ -76,9 +82,15 @@ const forDelivery = (delivery: Delivery) => ({ taskId: delivery.id, reference: d
 const forPickup = (pickup: Pickup) => ({ taskId: pickup.id, reference: pickup.reference, attemptKey: pickup.attemptKey });
 
 export const startDraft = (delivery: Delivery): Draft => ({ ...forDelivery(delivery), action: 'START', body: {}, amountPaise: 0 });
-export const deliveredDraft = (delivery: Delivery, cashPaise: number): Draft =>
-  ({ ...forDelivery(delivery), action: 'DELIVERED', body: { cashCollectedPaise: cashPaise }, amountPaise: cashPaise });
+/** Only made after the customer accepted the open-box items, if there are any. */
+export const deliveredDraft = (delivery: Delivery, cashPaise: number): Draft => ({
+  ...forDelivery(delivery), action: 'DELIVERED', amountPaise: cashPaise,
+  body: { cashCollectedPaise: cashPaise, ...(hasOpenBox(delivery) ? { openBoxAccepted: true as const } : {}) },
+});
 export const failedDraft = (delivery: Delivery, reason: string): Draft => ({ ...forDelivery(delivery), action: 'FAILED', body: { reason }, amountPaise: 0 });
+/** The customer refused open-box items: nothing is delivered, no cash is taken, and the shop checks the goods. */
+export const refusedDraft = (delivery: Delivery, reason: string, code: OpenBoxReason): Draft =>
+  ({ ...forDelivery(delivery), action: 'FAILED', body: { reason: Strings.reasons.refusedAtDoor(reason), openBoxReason: code }, amountPaise: 0 });
 export const missedDraft = (pickup: Pickup, reason: string): Draft => ({ ...forPickup(pickup), action: 'MISSED', body: { reason }, amountPaise: 0 });
 
 /** The refund is the shop's amount: the rider never types it. A note under 3 characters is left out: the server refuses it. */

@@ -10,7 +10,7 @@ import { SectionCard } from '@/components/ui/section-card';
 import { Strings } from '@/constants/strings';
 import { ItemsCard } from '@/features/deliveries/items-card';
 import { ConfirmStep } from '@/features/record/confirm-step';
-import { EXTRA_MAX, ownMoneyPaise, pickedUpDraft, type ReasonCode, RECEIPT_MAX, receiptNumber } from '@/features/record/record-model';
+import { EXTRA_MAX, type MissedReason, ownMoneyPaise, pickedUpDraft, RECEIPT_MAX, receiptNumber } from '@/features/record/record-model';
 import type { Pickup } from '@/types/rider';
 import { formatCurrency } from '@/utils/money';
 
@@ -30,7 +30,7 @@ export function PickedUpForm({ pickup, cashInHandPaise, onSaved }: { pickup: Pic
   const checkedReceipt = receiptNumber(receipt);
   // The cash in hand may change while the rider is here: a new shortage asks again.
   const mayPay = ownMoney === 0 || paysOwnMoney;
-  const cannotPickUp = (reason: ReasonCode) => router.replace({ pathname: '/record/[action]/[id]', params: { action: 'missed', id: pickup.id, reason } });
+  const cannotPickUp = (reason: MissedReason) => router.replace({ pathname: '/record/[action]/[id]', params: { action: 'missed', id: pickup.id, reason } });
 
   if (isChecking && areAllHere === 'yes' && mayPay && (refund === 0 || checkedReceipt.ok)) {
     return (
