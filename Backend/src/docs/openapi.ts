@@ -696,6 +696,7 @@ const schemas: Record<string, Json> = {
         },
       },
       attemptKey: { type: ['string', 'null'], description: 'The order\'s attempt key now: send it with the next action on this order.' },
+      verification: ref('DeliveryVerification'),
       cashInHandPaise: { type: 'integer' },
     },
   },

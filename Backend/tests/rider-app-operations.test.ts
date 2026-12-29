@@ -8,7 +8,7 @@ import { type ActionAnswer, OperationSender, type SenderApi } from '../../App/Do
 import { OperationStore } from '../../App/DoorKartRider/src/features/operations/operation-store-protocol.js';
 import { hidesMoney, pendingText } from '../../App/DoorKartRider/src/features/operations/pending-text.js';
 import {
-  cashCollected, deliveredSteps, FAILED_REASONS, MISSED_REASONS, ownMoneyPaise, pickedUpDraft, reasonText, receiptNumber,
+  cashCollected, FAILED_REASONS, MISSED_REASONS, ownMoneyPaise, pickedUpDraft, reasonText, receiptNumber,
 } from '../../App/DoorKartRider/src/features/record/record-model.js';
 import { cashTotals } from '../../App/DoorKartRider/src/features/today/today-model.js';
 import { ApiError } from '../../App/DoorKartRider/src/services/api/rider-errors.js';
@@ -101,7 +101,7 @@ async function opened(options: Parameters<typeof setUp>[0] = {}) {
   return made;
 }
 const mine = ({ riderId: _riderId, ...rest } = draft()) => rest;
-const DONE: ActionAnswer = { attemptKey: null, orderStatus: 'DELIVERED', cashInHandPaise: 45000 };
+const DONE: ActionAnswer = { attemptKey: null, orderStatus: 'DELIVERED', verification: null, cashInHandPaise: 45000 };
 
 describe('sending', () => {
   it('saves first, then sends exactly what was saved, and removes it once confirmed', async () => {
@@ -362,13 +362,13 @@ describe('what the rider sees meanwhile', () => {
     cashInHandPaise: 100,
     deliveries: ['a', 'b'].map((id) => ({
       id, orderNumber: id, orderStatus: 'PACKED' as const, items: [], totalPaise: 45000, amountDuePaise: 45000, cashRisk: false, attemptKey: 'a1.old', customerName: '', customerPhone: '',
-      addressLine1: '', addressLine2: null, landmark: null, area: '', city: '', pincode: '', deliveryInstructions: null, latitude: null, longitude: null, pinPincodeMismatch: false,
+      addressLine1: '', addressLine2: null, landmark: null, area: '', city: '', pincode: '', deliveryInstructions: null, latitude: null, longitude: null, pinPincodeMismatch: false, verification: null,
     })),
     pickups: [],
   });
 
   it('uses the answer until the list is loaded again: started goes on with its new key, finished is gone', () => {
-    const started = { action: 'START' as const, answer: { attemptKey: 'a1.new', orderStatus: 'OUT_FOR_DELIVERY', cashInHandPaise: 100 }, at: T0 };
+    const started = { action: 'START' as const, answer: { attemptKey: 'a1.new', orderStatus: 'OUT_FOR_DELIVERY', verification: null, cashInHandPaise: 100 }, at: T0 };
     const finished = { action: 'DELIVERED' as const, answer: DONE, at: T0 + 5 };
     const both: AppliedTasks = new Map<string, typeof started | typeof finished>([['a', started], ['b', finished]]);
     const shown = withApplied(list(), T0 - 1, both);
@@ -394,7 +394,6 @@ describe('what the rider types', () => {
     expect(cashCollected(45000, 'less', '450.01').ok).toBe(false);
     expect(cashCollected(45000, 'less', '').ok).toBe(false);
     expect(cashCollected(0, 'full', '')).toEqual({ ok: true, value: 0 });
-    expect([deliveredSteps({ amountDuePaise: 1 }), deliveredSteps({ amountDuePaise: 0 })]).toEqual([['cash', 'confirm'], ['confirm']]);
   });
 
   it('sends reasons the server accepts, and asks for words when none fits', () => {

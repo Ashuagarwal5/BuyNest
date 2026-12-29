@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { OpenBoxReason } from '../../../generated/prisma/client.js';
 import { AppError, conflict, notFound, unprocessable } from '../../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
-import { readVerification, sendDeliveryCode, verifyDeliveryCode, type VerificationGuard } from '../../delivery/delivery-verification.service.js';
+import { readVerification, sendDeliveryCode, verificationState, verifyDeliveryCode, type VerificationGuard } from '../../delivery/delivery-verification.service.js';
 import type { StatusRequestKey } from '../../orders/order-lifecycle.js';
 import type { AdminContext } from '../auth/session.js';
 import { changeOrderStatusInTx } from '../orders/admin-orders.service.js';
@@ -111,20 +111,22 @@ async function lastChange(tx: TransactionClient, orderId: string, status: 'DELIV
 /**
  * The answer to an order action: whether it was done now or earlier, the order as the rider sees it now with its new
  * attempt key, and the cash the rider holds. If the order is no longer this rider's (possible only for a replay),
- * the answer confirms the action and says nothing about the order's current state.
+ * the answer confirms the action and says nothing about the order's current state. `verification` is there so that a
+ * phone that just started a delivery knows about the customer's code even if it cannot load its list again.
  */
 async function orderAnswer(orderId: string, rider: AdminContext, outcome: ActionOutcome) {
   const row = await prisma.order.findUniqueOrThrow({
     where: { id: orderId },
-    select: { id: true, orderNumber: true, orderStatus: true, paymentStatus: true, grandTotalPaise: true, amountPaidPaise: true, riderId: true },
+    select: { id: true, orderNumber: true, orderStatus: true, paymentStatus: true, grandTotalPaise: true, amountPaidPaise: true, riderId: true, accountId: true, deliveryCodeRule: true },
   });
-  const { riderId, ...order } = row;
+  const { riderId, accountId, deliveryCodeRule, ...order } = row;
   const stillMine = riderId === rider.id;
   return {
     result: outcome.result,
     appliedAt: outcome.appliedAt.toISOString(),
     order: stillMine ? { ...order, amountDuePaise: order.grandTotalPaise - order.amountPaidPaise } : null,
     attemptKey: stillMine ? await deliveryAttemptKey(prisma, { id: row.id, riderId }) : null,
+    verification: stillMine ? await verificationState(prisma, { ...order, riderId, accountId, deliveryCodeRule }) : null,
     cashInHandPaise: await cashInHand(prisma, rider.id),
   };
 }

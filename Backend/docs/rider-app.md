@@ -89,7 +89,7 @@ rider, with the same cash or reason).
 Order actions:
 ```
 { result: 'APPLIED' | 'REPLAYED', appliedAt, order: { id, orderNumber, orderStatus, paymentStatus,
-  grandTotalPaise, amountPaidPaise, amountDuePaise } | null, attemptKey | null, cashInHandPaise }
+  grandTotalPaise, amountPaidPaise, amountDuePaise } | null, attemptKey | null, verification | null, cashInHandPaise }
 ```
 
 Pickup steps:
@@ -213,11 +213,30 @@ no row it counts. So:
 - **A missing field counts as no,** so the app also works with a server from before this field.
 - **Never sent:** the pin's own pincode.
 
+## Delivery code and open-box check
+
+- **`verification`** says where the customer's delivery code stands: on each `/today` delivery, in the answer to every
+  order action, and in the answers below. It is `null` when no code applies (the shop does not use codes, or the order
+  is not out for delivery). It never contains the code.
+- **`GET /orders/:id/code`** reads it, **`POST /orders/:id/code`** sends the customer their code (or the same one again
+  after a minute), and **`POST /orders/:id/verify`** checks `{ code }`. Both POSTs carry the attempt key and no request
+  key: no money moves and both are safe to repeat. None of the three changes the attempt key.
+- **Delivered** is refused with `VERIFICATION_REQUIRED` when the shop requires a code and this trip has none.
+- **`openBox`** on an item means that the customer may look at it first. Delivered then needs `openBoxAccepted: true`
+  (`OPEN_BOX_CHECK_REQUIRED` otherwise). Refused items are "Couldn't deliver" with `openBoxReason` (DAMAGED, WRONG_ITEM,
+  MISSING_PARTS, WRONG_QUANTITY or REFUSED); the shop then checks the goods.
+- **In the app,** Delivered goes: code, open-box check, cash, confirm, with only the steps the order needs. The code
+  works only online and is never saved on the phone. Without signal, the shop confirms by phone and records the
+  delivery and its cash itself.
+- Tested in `tests/rider-app-door.test.ts`.
+
 ## API version
 
-- **Where:** `POST /auth/login` and `GET /auth/me` return `api: { version: 3 }`.
+- **Where:** `POST /auth/login` and `GET /auth/me` return `api: { version: 4 }`.
 - **Version 2 means:** request and attempt keys, exact replays, `TASK_CHANGED`, `/history` and `/operations`.
 - **Version 3 adds:** `/reports`, and `report` and `settlement` in `/operations`.
+- **Version 4 adds:** the delivery code and the open-box check. The app still records on a version 3 server: that one
+  never asks for either.
 - **The app sends no action** to a server below the version it needs; it shows read-only lists and points the rider
   to My day.
 - **Why the check matters:** an older server would refuse the new fields anyway, because its request schemas are
