@@ -1,3 +1,4 @@
+import { parseDeliveryCode } from '@/features/orders/delivery-code';
 import { apiRequest } from '@/services/api/client';
 import { ORDER_REQUEST_TIMEOUT_MS } from '@/services/api/config';
 import {
@@ -63,6 +64,7 @@ function parseOrder(value: unknown): Order {
         lineTotal: asInteger(item.lineTotalPaise),
         isReturnable: item.isReturnable === undefined ? undefined : asBoolean(item.isReturnable),
         returnWindowDays: item.returnWindowDays === undefined || item.returnWindowDays === null ? undefined : asInteger(item.returnWindowDays),
+        openBox: item.openBox === true,
       };
     }),
     subtotal: asInteger(dto.subtotalPaise),
@@ -74,6 +76,8 @@ function parseOrder(value: unknown): Order {
     paymentMethod: asOneOf(dto.paymentMethod, PAYMENT_METHODS),
     paymentStatus: asOneOf(dto.paymentStatus, PAYMENT_STATUSES),
     orderStatus: asOneOf(dto.orderStatus, ORDER_STATUSES),
+    // Older servers send neither this nor an item's openBox.
+    usesDeliveryCode: dto.usesDeliveryCode === true,
     statusHistory: asArray(dto.statusHistory, (entry) => {
       const event = asObject(entry);
       return {
@@ -139,6 +143,13 @@ export function fetchAccountOrders(token: string, page = 1, signal?: AbortSignal
 export function fetchAccountOrder(token: string, orderNumber: string) {
   return apiRequest(`/account/orders/${encodeURIComponent(orderNumber)}`, {
     headers: { Authorization: `Bearer ${token}` }, parse: parseOrder,
+  });
+}
+
+/** The signed-in customer's code for the person at the door. Keep it on screen only: never store or log it. */
+export function fetchDeliveryCode(token: string, orderNumber: string, signal?: AbortSignal) {
+  return apiRequest(`/account/orders/${encodeURIComponent(orderNumber)}/delivery-code`, {
+    headers: { Authorization: `Bearer ${token}` }, signal, parse: parseDeliveryCode,
   });
 }
 

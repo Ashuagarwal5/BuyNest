@@ -37,6 +37,8 @@ export type OrderItem = {
   /** The return terms this line was bought with; missing on lines (and servers) from before they were kept. */
   isReturnable?: boolean;
   returnWindowDays?: number;
+  /** The customer may look at this item at the door before accepting it. Missing from older servers. */
+  openBox?: boolean;
 };
 
 export type OrderStatusEvent = {
@@ -65,6 +67,8 @@ export type Order = {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   orderStatus: OrderStatus;
+  /** Out for delivery, and the person at the door asks for a code. The code itself is never part of an order. */
+  usesDeliveryCode?: boolean;
   statusHistory: OrderStatusEvent[];
   /** Who cancelled it, when it is cancelled: the customer, or the shop (which includes turning it down). */
   cancelledBy: 'CUSTOMER' | 'SHOP' | null;

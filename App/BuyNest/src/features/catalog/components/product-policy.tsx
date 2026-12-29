@@ -6,7 +6,7 @@ import { Spacing } from '@/constants/theme';
 import type { ProductPolicy } from '@/types/catalog';
 import { formatCurrency } from '@/utils/money';
 
-/** The short lines shown under a product's price: delivery and returns. Nothing for older servers. */
+/** The short lines shown under a product's price: delivery, returns and open-box delivery. Nothing for older servers. */
 export function describePolicy(policy: ProductPolicy | undefined): { icon: IconName; text: string }[] {
   if (!policy) return [];
   const rows: { icon: IconName; text: string }[] = [];
@@ -19,6 +19,7 @@ export function describePolicy(policy: ProductPolicy | undefined): { icon: IconN
       ? { icon: 'check', text: `${policy.returnDays}-day return` }
       : { icon: 'info', text: 'Non-returnable. Damaged or wrong items can still be reported to the shop.' }
   );
+  if (policy.openBox) rows.push({ icon: 'openBox', text: 'Open-box delivery: look at it at the door before you accept it' });
   return rows;
 }
 

@@ -30,6 +30,7 @@ const ICONS = {
   remove: symbol('minus', 'remove'),
   delete: symbol('trash', 'delete'),
   delivery: symbol('shippingbox.fill', 'local_shipping'),
+  openBox: symbol('shippingbox', 'package_2'),
   cash: symbol('banknote.fill', 'payments'),
   star: symbol('star.fill', 'star'),
   help: symbol('questionmark.circle', 'help'),

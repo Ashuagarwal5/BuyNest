@@ -11,14 +11,18 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { Screen } from '@/components/ui/screen';
 import { SectionCard } from '@/components/ui/section-card';
 import { Spacing } from '@/constants/theme';
+import { DeliveryCodeCard } from '@/features/orders/components/delivery-code-card';
 import { OrderAddress } from '@/features/orders/components/order-address';
 import { OrderItemRow } from '@/features/orders/components/order-item-row';
 import { OrderTimeline } from '@/features/orders/components/order-timeline';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/features/orders/components/status-badges';
+import { isUnderway, itemTerms } from '@/features/orders/delivery-code';
 import { useOrders } from '@/features/orders/order-context';
 import { OrderReturnsSection, useOrderReturns } from '@/features/returns/order-returns-section';
 import { mayBeCancellable, PAYMENT_METHOD_DISPLAY } from '@/features/orders/order-status';
 import { paymentDisplay } from '@/features/orders/payment-status';
+import { useDeliveryCode } from '@/features/orders/use-delivery-code';
+import { useRefreshOnReturn } from '@/features/orders/use-refresh-on-return';
 import { type TrackedOrderView, useTrackedOrder } from '@/features/orders/use-tracked-order';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDateTime } from '@/utils/date';
@@ -63,10 +67,15 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
   const [cancelError, setCancelError] = useState<string | null>(null);
   // Only a delivered order of the signed-in customer can have returns from the app.
   const returns = useOrderReturns(order.orderNumber, order.orderStatus === 'DELIVERED');
+  const code = useDeliveryCode(order, view.refresh);
+  // The order may have left the shop, or arrived, while the phone was in a pocket.
+  useRefreshOnReturn(view.refresh, isUnderway(order.orderStatus));
   const refresh = () => {
     view.refresh();
     returns.reload();
+    code.reload();
   };
+  const hasOpenBox = order.orderStatus === 'OUT_FOR_DELIVERY' && order.items.some((item) => item.openBox);
 
   const handleCancel = async () => {
     setIsCancelling(true);
@@ -105,6 +114,15 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
           <OrderStatusBadge status={order.orderStatus} />
         </SectionCard>
 
+        <DeliveryCodeCard code={code} />
+
+        {hasOpenBox ? (
+          <SectionCard title="Open-box delivery">
+            <AppText>Look at the items marked open-box at the door, before you accept them and pay.</AppText>
+            <AppText variant="caption" color="textSecondary">If something is wrong, tell the delivery person and do not pay.</AppText>
+          </SectionCard>
+        ) : null}
+
         <SectionCard title="Order status">
           <OrderTimeline status={order.orderStatus} history={order.statusHistory} cancelledBy={order.cancelledBy} />
         </SectionCard>
@@ -118,7 +136,7 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
               quantity={item.quantity}
               unitPrice={item.unitPrice}
               lineTotal={item.lineTotal}
-              note={item.isReturnable === false ? 'Non-returnable' : item.returnWindowDays !== undefined ? `${item.returnWindowDays}-day return` : undefined}
+              note={itemTerms(item)}
             />
           ))}
         </SectionCard>

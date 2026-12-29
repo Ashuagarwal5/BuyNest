@@ -51,6 +51,8 @@ orders, reviews, search, stock-alerts, wishlist.
 - **API access:** screens never call `fetch` directly. They use the adapters in
   `src/services/api`, which throw typed errors from `api-error.ts`. Load data with
   `useApiData` (loading / error / success) and render an empty state when a list is empty.
+- **Delivery code:** the code a customer reads out at the door (`features/orders/use-delivery-code.ts`) is
+  asked for while the order page is open and stays in memory only. Never store, log or cache it.
 - **Styling:** use the tokens from `src/constants/theme.ts`; do not add raw hex values to
   components.
 - **File names** are kebab-case (`cart-screen.tsx`); components are PascalCase; hooks start

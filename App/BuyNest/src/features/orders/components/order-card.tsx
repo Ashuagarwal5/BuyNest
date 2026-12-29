@@ -68,6 +68,9 @@ export function OrderCard({ tracked, detail }: OrderCardProps) {
                   <OrderStatusBadge status={order.orderStatus} />
                   <PaymentStatusBadge order={order} />
                 </View>
+                {order.usesDeliveryCode ? (
+                  <AppText variant="captionStrong" color="primary">Open to see your delivery code</AppText>
+                ) : null}
                 <AppText variant="caption" color="textSecondary">
                   {tracked.orderNumber}
                 </AppText>

@@ -4,7 +4,7 @@
  * boundary as MALFORMED_RESPONSE instead of as a crash deep inside a screen.
  */
 
-import { ApiError } from '@/services/api/api-error';
+import { ApiError } from './api-error';
 
 export type JsonObject = Record<string, unknown>;
 

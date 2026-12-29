@@ -18,6 +18,8 @@ export type ProductPolicy = {
   returnable: boolean;
   /** Days after delivery a return can be asked for; undefined when not returnable. */
   returnDays?: number;
+  /** The customer may look at it at the door before accepting it. Missing from older servers and saved carts. */
+  openBox?: boolean;
 };
 
 /**
