@@ -60,7 +60,7 @@ export function DeliveryCodeCard({ code }: { code: DeliveryCodeData }) {
       {view === 'verified' ? (
         <View style={styles.row}>
           <Icon name="success" color="success" />
-          <AppText style={styles.grow} accessibilityLiveRegion="polite">Delivery confirmed. You do not need a code any more.</AppText>
+          <AppText style={styles.grow} accessibilityLiveRegion="polite">Code confirmed. You do not need it any more.</AppText>
         </View>
       ) : null}
       {error && view !== 'otherAccount' && view !== 'signIn' ? (
