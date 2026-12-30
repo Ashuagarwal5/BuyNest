@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { DeliveryAssistReason, OpenBoxReason, OrderStatus, PaymentStatus } from '../../../generated/prisma/client.js';
+import { DeliveryAssistReason, OpenBoxReason, OrderKind, OrderStatus, PaymentStatus } from '../../../generated/prisma/client.js';
 import { paginationQuery, searchText, shopDay } from '../../../lib/pagination.js';
 
 /** Optional free text: blank becomes null so the database never stores empty strings. */
@@ -30,6 +30,10 @@ export const listOrdersQuerySchema = z
     riderId: z.string().trim().min(1).max(100).optional(),
     /** Only orders whose refused open-box goods still need checking. */
     goodsNeedChecking: z.literal('true').optional(),
+    /** Orders customers placed, or replacements for faulty items. */
+    kind: z.enum(OrderKind).optional(),
+    /** Only replacements waiting for stock. */
+    awaitingStock: z.literal('true').optional(),
     /** First and last shop day (IST), YYYY-MM-DD, both inclusive. */
     from: shopDay.optional(),
     to: shopDay.optional(),
@@ -78,7 +82,8 @@ export const deliveryAssistBodySchema = z.strictObject({
 
 /** Refused open-box goods, checked: per item how many are fine and how many are damaged, and what happens to the order. */
 export const goodsCheckBodySchema = z.strictObject({
-  decision: z.enum(['KEEP', 'CANCEL']),
+  /** WAIT_FOR_STOCK is for replacements, which are never cancelled here: damaged units go, and more stock is awaited. */
+  decision: z.enum(['KEEP', 'CANCEL', 'WAIT_FOR_STOCK']),
   items: z.array(z.strictObject({
     productId: z.string().trim().min(1).max(100),
     backToStock: z.number().int().min(0).max(2_147_483_647),

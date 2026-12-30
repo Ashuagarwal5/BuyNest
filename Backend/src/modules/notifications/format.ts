@@ -57,6 +57,7 @@ const RETURN_KIND_LABELS: Record<string, string> = {
   RETURN_ONLY: 'Return only',
   REFUND_ONLY: 'Refund only',
   RETURN_REFUND: 'Return and refund',
+  REPLACEMENT: 'Replacement',
 };
 export const returnKindLabel = (value: string) => RETURN_KIND_LABELS[value] ?? null;
 

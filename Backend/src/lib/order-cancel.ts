@@ -27,7 +27,7 @@ export function cancelledBy(orderStatus: string, history: HistoryEntry[]): Cance
 
 interface ReturnLike {
   status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED' | 'WITHDRAWN';
-  kind: 'RETURN_ONLY' | 'REFUND_ONLY' | 'RETURN_REFUND';
+  kind: 'RETURN_ONLY' | 'REFUND_ONLY' | 'RETURN_REFUND' | 'REPLACEMENT';
   approvedAmountPaise: number | null;
   /** When the cash refund was handed back (at the door or at the shop); null while still owed. */
   refundPaidAt: Date | null;

@@ -222,6 +222,16 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     max: 60,
   },
   {
+    key: 'replacements.windowDays',
+    group: 'returns',
+    label: 'Replacement window after delivery (days)',
+    description: 'For products marked "Replaceable" without days of their own. Counted like the return window. From 1 to 60 days. Each order keeps the days it was bought with.',
+    type: 'number',
+    defaultValue: '7',
+    min: 1,
+    max: 60,
+  },
+  {
     key: 'app.customerMinVersion',
     group: 'app',
     label: 'Oldest app version customers may use',

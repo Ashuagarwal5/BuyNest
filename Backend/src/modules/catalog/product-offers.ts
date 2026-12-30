@@ -63,6 +63,8 @@ export function physicalLines(items: { productId: string; quantity: number; comp
 export type OfferTerms = {
   /** The shop-wide return window, used for products without their own. */
   defaultReturnDays: number;
+  /** The shop-wide replacement window, used for replaceable products without their own. */
+  defaultReplacementDays: number;
   /** Open-box delivery may be promised only while the shop has it switched on. */
   openBoxEnabled: boolean;
   /** False for a price quote: nothing is reserved after it, so the rows are only read, never locked. */
@@ -90,6 +92,8 @@ export async function resolveOrderOffers(tx: TransactionClient, items: { product
       // Purchase-time copies: later product or settings edits never change what was bought.
       deliveryChargeMode: p.deliveryChargeMode, deliveryChargePaise: p.deliveryChargeMode === 'CUSTOM' ? p.deliveryChargePaise : null,
       returnWindowDays: p.returnWindowDays ?? terms.defaultReturnDays,
+      isReplaceable: p.isReplaceable,
+      replacementWindowDays: p.isReplaceable ? (p.replacementWindowDays ?? terms.defaultReplacementDays) : null,
       openBoxPromised: terms.openBoxEnabled && p.openBoxDelivery,
       components };
   });

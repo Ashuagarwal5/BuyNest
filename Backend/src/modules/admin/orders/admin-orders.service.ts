@@ -21,14 +21,17 @@ import {
   addStatusHistory,
   CASH_COLLECTION_STATUSES,
   claimStatusChange,
+  lockOrderForChange,
   ORDER_TRANSITIONS,
   recordSale,
   releaseReservations,
   reverseSale,
+  SALES_ONLY,
   statusesThatCanMoveTo,
   type StatusChangeExtras,
   type StatusRequestKey,
 } from '../../orders/order-lifecycle.js';
+import { recordReplacementDelivered, replacementBlock } from '../../returns/replacements.service.js';
 import { cancelledBy, returnSummary } from '../../../lib/order-cancel.js';
 import type { ListOrdersQuery } from './admin-orders.schemas.js';
 
@@ -60,14 +63,18 @@ const listSelect = {
   locationCheck: true,
   // Refused open-box goods came back: nothing can happen to the order until they are checked.
   goodsNeedChecking: true,
+  kind: true,
+  awaitingStock: true,
+  replacementCase: { select: { replacementMode: true, receivedAt: true, order: { select: { id: true, orderNumber: true } } } },
   rider: { select: { id: true, name: true, isActive: true } },
   items: { select: { quantity: true, openBoxPromised: true } },
   statusHistory: { select: { status: true, createdAt: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },
   returnCases: { select: { status: true, kind: true, approvedAmountPaise: true, refundPaidAt: true } },
 } satisfies Prisma.OrderSelect;
 
-/** Where an order may go next; nowhere while its refused goods wait to be checked. */
-const nextStatuses = (order: { orderStatus: OrderStatus; goodsNeedChecking: boolean }) => (order.goodsNeedChecking ? [] : ORDER_TRANSITIONS[order.orderStatus]);
+/** Where an order may go next; nowhere while its refused goods wait to be checked, or a replacement is not ready. */
+const nextStatuses = (order: { orderStatus: OrderStatus; goodsNeedChecking: boolean } & Parameters<typeof replacementBlock>[0]) =>
+  order.goodsNeedChecking ? [] : ORDER_TRANSITIONS[order.orderStatus].filter((to) => !replacementBlock(order, to));
 
 /** Whether the customer may look at something before accepting it: Delivered then asks whether they did. */
 const hasOpenBox = (items: { openBoxPromised: boolean | null }[]) => items.some((item) => item.openBoxPromised === true);
@@ -75,9 +82,11 @@ const hasOpenBox = (items: { openBoxPromised: boolean | null }[]) => items.some(
 type ListedOrder = Prisma.OrderGetPayload<{ select: typeof listSelect }>;
 
 function toListItem(order: ListedOrder) {
-  const { items, statusHistory, returnCases, ...rest } = order;
+  const { items, statusHistory, returnCases, replacementCase, ...rest } = order;
   return {
     ...rest,
+    // For a replacement: the order first bought.
+    replacementFor: replacementCase?.order ?? null,
     cancelledBy: cancelledBy(order.orderStatus, statusHistory),
     returns: returnSummary(returnCases),
     amountDuePaise: order.grandTotalPaise - order.amountPaidPaise,
@@ -108,6 +117,7 @@ const detailInclude = {
     include: { adminUser: { select: { id: true, name: true } } },
   },
   returnCases: { select: { status: true, kind: true, approvedAmountPaise: true, refundPaidAt: true } },
+  replacementCase: { select: { id: true, status: true, replacementMode: true, faultReason: true, receivedAt: true, order: { select: { id: true, orderNumber: true } } } },
   rider: { select: { id: true, name: true, isActive: true } },
 } satisfies Prisma.OrderInclude;
 
@@ -134,6 +144,16 @@ function toDetail(order: DetailedOrder) {
       longitude: order.longitude === null ? null : Number(order.longitude),
     },
     deliveryAreaId: order.deliveryAreaId,
+    kind: order.kind,
+    awaitingStock: order.awaitingStock,
+    // For a replacement: its case and the order first bought, where everything about it is decided.
+    replacement: order.replacementCase
+      ? {
+          caseId: order.replacementCase.id, status: order.replacementCase.status, mode: order.replacementCase.replacementMode,
+          faultReason: order.replacementCase.faultReason, originalOrder: order.replacementCase.order,
+          blockedBy: replacementBlock(order, 'PACKED')?.message ?? null,
+        }
+      : null,
     items: order.items.map((item) => ({
       id: item.id, variantId: item.variantId, packLabel: item.packLabel, components: item.components,
       productId: item.productId,
@@ -149,6 +169,8 @@ function toDetail(order: DetailedOrder) {
       deliveryChargeMode: item.deliveryChargeMode,
       deliveryChargePaise: item.deliveryChargePaise,
       openBoxPromised: item.openBoxPromised,
+      isReplaceable: item.isReplaceable,
+      replacementWindowDays: item.replacementWindowDays,
     })),
     subtotalPaise: order.subtotalPaise,
     deliveryChargePaise: order.deliveryChargePaise,
@@ -242,6 +264,8 @@ function buildListWhere(query: ListOrdersQuery): Prisma.OrderWhereInput {
     ...(query.city ? { city: { equals: query.city, mode: 'insensitive' } } : {}),
     ...(query.pincode ? { pincode: query.pincode } : {}),
     ...(query.goodsNeedChecking ? { goodsNeedChecking: true } : {}),
+    ...(query.kind ? { kind: query.kind } : {}),
+    ...(query.awaitingStock ? { awaitingStock: true, orderStatus: query.status ?? { not: 'CANCELLED' } } : {}),
     ...(query.riderId ? { riderId: query.riderId === 'none' ? null : query.riderId } : {}),
     ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
     ...(start || end ? { createdAt: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}),
@@ -305,9 +329,9 @@ export async function listRecentOrders(limit: number) {
 async function customerInsight(customerId: string, thisOrderId: string) {
   const [customer, groups, others] = await Promise.all([
     prisma.customer.findUnique({ where: { id: customerId }, select: { createdAt: true, flag: true, flagNote: true, flaggedAt: true } }),
-    prisma.order.groupBy({ by: ['orderStatus', 'paymentStatus'], where: { customerId }, _count: { _all: true }, _sum: { grandTotalPaise: true, amountPaidPaise: true } }),
+    prisma.order.groupBy({ by: ['orderStatus', 'paymentStatus'], where: { ...SALES_ONLY, customerId }, _count: { _all: true }, _sum: { grandTotalPaise: true, amountPaidPaise: true } }),
     prisma.order.findMany({
-      where: { customerId, id: { not: thisOrderId } },
+      where: { ...SALES_ONLY, customerId, id: { not: thisOrderId } },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: 5,
       select: {
@@ -527,23 +551,26 @@ export async function changeOrderStatusInTx(
   door: DoorCheck = {}
 ): Promise<void> {
   const now = new Date();
+  await lockOrderForChange(tx, id);
   // An address waiting for its phone check can only be cancelled until the check is recorded.
   if (to !== 'CANCELLED') await assertLocationChecked(tx, [id]);
   if (to === 'DELIVERY_FAILED') {
     await refuseFailureAfterDoorPayment(tx, id);
   }
 
-  // Locked first, so the code, the goods and the status are read and changed as one. A move that is not allowed is
-  // left to the claim below, which explains it.
-  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
+  // Read under the lock, so the code, the goods and the status are read and changed as one. A move that is not allowed
+  // is left to the claim below, which explains it.
   const before = await tx.order.findUnique({
     where: { id },
     select: {
       id: true, orderNumber: true, orderStatus: true, riderId: true, accountId: true, deliveryCodeRule: true,
-      goodsNeedChecking: true, openBoxOutcome: true, items: { where: { openBoxPromised: true }, select: { id: true }, take: 1 },
+      goodsNeedChecking: true, openBoxOutcome: true, kind: true, awaitingStock: true, replacementCaseId: true,
+      replacementCase: { select: { replacementMode: true, receivedAt: true } }, items: { where: { openBoxPromised: true }, select: { id: true }, take: 1 },
     },
   });
   const allowed = before !== null && ORDER_TRANSITIONS[before.orderStatus].includes(to);
+  const blocked = allowed ? replacementBlock(before, to) : null;
+  if (blocked) throw blocked;
   const doorExtras = allowed ? await doorChanges(tx, to, before, door, now) : {};
 
   await claimStatusChange(tx, {
@@ -577,6 +604,9 @@ export async function changeOrderStatusInTx(
   }
 
   const history = await addStatusHistory(tx, id, to, note, admin.id, request);
+  if (to === 'DELIVERED' && before?.replacementCaseId) {
+    await recordReplacementDelivered(tx, { id, orderNumber: before.orderNumber, replacementCaseId: before.replacementCaseId }, history.id, admin);
+  }
   await emitOrderStatusEvent(tx, id, to, history.id);
 }
 
@@ -601,6 +631,9 @@ export async function reopenDeliveredOrder(
   goodsReturned = true
 ): Promise<AdminOrderDetail> {
   await prisma.$transaction(async (tx) => {
+    if ((await tx.order.findUnique({ where: { id }, select: { kind: true } }))?.kind === 'REPLACEMENT') {
+      throw unprocessable('ORDER_CORRECTION_NOT_ALLOWED', 'This is a replacement, so its delivery cannot be reopened.');
+    }
     const { count } = await tx.order.updateMany({
       where: { id, orderStatus: 'DELIVERED', paymentStatus: 'PENDING' },
       data: {

@@ -3,7 +3,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { AppError, conflict, notFound, unauthenticated, unprocessable } from '../../lib/errors.js';
 import { cancelledBy } from '../../lib/order-cancel.js';
 import { calculateDeliveryBreakdown, calculateOrderTotals } from '../../lib/pricing.js';
-import { openBoxEnabled, readSettings, returnPolicy } from '../settings/settings.service.js';
+import { openBoxEnabled, readSettings, replacementWindowDays, returnPolicy } from '../settings/settings.service.js';
 import type { GeoPoint } from '../../lib/geo.js';
 import { checkCoupon, takeCoupon, type CouponProblem } from '../coupons/coupons.service.js';
 import { pinOf, resolveDeliveryArea, shopLocation } from '../delivery/serviceability.js';
@@ -182,7 +182,7 @@ async function deliveryAreaFor(tx: TransactionClient, deliveryAreaId: string, pi
 /** What new orders use from the shop's settings: the default return window, the open-box switch and the shop's location. */
 async function currentOrderContext(): Promise<{ terms: OfferTerms; shop: GeoPoint | null }> {
   const settings = await readSettings();
-  return { terms: { defaultReturnDays: returnPolicy(settings).windowDays, openBoxEnabled: openBoxEnabled(settings) }, shop: shopLocation(settings) };
+  return { terms: { defaultReturnDays: returnPolicy(settings).windowDays, defaultReplacementDays: replacementWindowDays(settings), openBoxEnabled: openBoxEnabled(settings) }, shop: shopLocation(settings) };
 }
 
 async function placeOrder(

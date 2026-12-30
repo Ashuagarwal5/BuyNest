@@ -96,7 +96,15 @@ async function orderSnapshot(tx: TransactionClient, orderId: string) {
 }
 
 /** An order moved to `status`. `historyId` is the OrderStatusHistory row written for the move. */
-export function emitOrderStatusEvent(tx: TransactionClient, orderId: string, status: OrderStatus, historyId: string) {
+export async function emitOrderStatusEvent(tx: TransactionClient, orderId: string, status: OrderStatus, historyId: string) {
+  const order = await tx.order.findUnique({ where: { id: orderId }, select: { replacementCase: { select: { id: true, orderId: true, status: true } } } });
+  // The usual order messages talk about totals and payment, so a replacement has its own, named after the order bought.
+  if (order?.replacementCase) {
+    const { id, orderId: originalId, status: caseStatus } = order.replacementCase;
+    const key = status === 'OUT_FOR_DELIVERY' ? EVENT_KEYS.REPLACEMENT_ON_THE_WAY : status === 'DELIVERED' ? EVENT_KEYS.REPLACEMENT_COMPLETED : null;
+    if (key) await emitReturnEvents(tx, originalId, historyId, [key], { caseId: id, status: caseStatus, amountPaise: null, reference: null, kind: 'REPLACEMENT' });
+    return;
+  }
   return queueOrderHistoryEvent(tx, orderId, status, historyId, ORDER_STATUS_EVENT[status]);
 }
 
@@ -197,7 +205,7 @@ export type ReturnEventDetails = {
   /** The amount the customer should read: requested, approved or paid, depending on the step. */
   amountPaise: number | null;
   reference: string | null;
-  /** RETURN_ONLY, REFUND_ONLY or RETURN_REFUND. */
+  /** RETURN_ONLY, REFUND_ONLY, RETURN_REFUND or REPLACEMENT. */
   kind: string;
   /** The planned pickup, for pickup events. */
   pickupDate?: Date | null;

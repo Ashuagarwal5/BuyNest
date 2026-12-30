@@ -20,7 +20,8 @@ export const RANKING_MINUTES = 10;
  * Product ids, the one bought by the most different customers first.
  *
  * Only delivered orders count: paying on delivery makes placing an order free, so placed orders prove nothing.
- * Units that came back to the shop are taken off. A customer is the smaller of two counts, accounts and phone numbers,
+ * Units that came back to the shop are taken off, unless they were replaced: those are still sold. Replacement orders are
+ * not sales; a replacement that was returned comes off the unit first bought. A customer is the smaller of two counts, accounts and phone numbers,
  * so one person with two phones, or two accounts on one phone, is still one.
  */
 async function rankedProductIds(now: Date): Promise<string[]> {
@@ -28,9 +29,13 @@ async function rankedProductIds(now: Date): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     WITH sold AS (
       SELECT i."productId", o."customerId", COALESCE(o."accountId", o."customerId") AS "buyerId",
-        i."quantity" - COALESCE((SELECT sum(r."receivedQuantity") FROM "ReturnCaseItem" r WHERE r."orderItemId" = i."id"), 0) AS units
+        i."quantity" - COALESCE((
+          SELECT sum(r."receivedQuantity") FROM "ReturnCaseItem" r
+          JOIN "ReturnCase" c ON c."id" = r."caseId" JOIN "OrderItem" given ON given."id" = r."orderItemId"
+          WHERE c."orderId" = o."id" AND COALESCE(given."rootOrderItemId", given."id") = i."id" AND c."kind" <> 'REPLACEMENT' AND c."status" <> 'REJECTED'
+        ), 0) AS units
       FROM "OrderItem" i JOIN "Order" o ON o."id" = i."orderId"
-      WHERE o."orderStatus" = 'DELIVERED' AND o."deliveredAt" >= ${from}
+      WHERE o."kind" = 'STANDARD' AND o."orderStatus" = 'DELIVERED' AND o."deliveredAt" >= ${from}
     )
     SELECT s."productId" AS id
     FROM sold s JOIN "Product" p ON p."id" = s."productId"

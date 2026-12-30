@@ -7,6 +7,8 @@ import { prisma } from '../../../lib/prisma.js';
 import { shopDayKey, shopDayRange } from '../../../lib/time.js';
 import { listRecentOrders } from '../orders/admin-orders.service.js';
 import { netCashBetween } from '../payments/payments.service.js';
+import { SALES_ONLY } from '../../orders/order-lifecycle.js';
+import { replacementCounts } from '../../returns/replacements.service.js';
 import { cashWithRiders } from '../riders/rider-cash.service.js';
 
 const RECENT_ORDER_COUNT = 10;
@@ -42,6 +44,9 @@ type LowStockRow = {
  *  openReturns            return/refund cases still REQUESTED or APPROVED (needing the shop)
  *  customerReturnRequests return requests customers sent from the app, still waiting for a decision
  *  refundsAwaitingPayoutPaise  approved refunds not yet paid out
+ *  replacementsRequested, replacementsAwaitingStock, replacementsStockReady
+ *                         replacements to decide, waiting for stock, and of those the ones whose stock has arrived.
+ *                         Replacement orders count in the work figures (to pack, on the road), never in sales
  *  returnPickupsDue       return pickups planned for today or earlier and not yet done or missed
  *  lowStockCount          active products whose AVAILABLE stock (stock - reserved) is at or
  *                         below their low-stock threshold
@@ -53,8 +58,8 @@ type LowStockRow = {
 async function getDailySales(todayStart: Date) {
   const from = new Date(todayStart.getTime() - (TREND_DAYS - 1) * DAY_MS);
   const [placed, delivered, collected] = await Promise.all([
-    prisma.order.findMany({ where: { createdAt: { gte: from } }, select: { createdAt: true } }),
-    prisma.order.findMany({ where: { deliveredAt: { gte: from } }, select: { deliveredAt: true, grandTotalPaise: true } }),
+    prisma.order.findMany({ where: { ...SALES_ONLY, createdAt: { gte: from } }, select: { createdAt: true } }),
+    prisma.order.findMany({ where: { ...SALES_ONLY, deliveredAt: { gte: from } }, select: { deliveredAt: true, grandTotalPaise: true } }),
     // Cash by the day it changed hands: received minus advance refunds and reversals (UPI and other methods are not cash).
     prisma.orderPayment.findMany({ where: { method: 'CASH', happenedAt: { gte: from } }, select: { kind: true, amountPaise: true, happenedAt: true } }),
   ]);
@@ -90,7 +95,7 @@ async function getTopProducts(todayStart: Date) {
   const from = new Date(todayStart.getTime() - (TREND_DAYS - 1) * DAY_MS);
   const rows = await prisma.orderItem.groupBy({
     by: ['productId'],
-    where: { order: { createdAt: { gte: from }, orderStatus: { notIn: ['CANCELLED', 'DELIVERY_FAILED'] } } },
+    where: { order: { ...SALES_ONLY, createdAt: { gte: from }, orderStatus: { notIn: ['CANCELLED', 'DELIVERY_FAILED'] } } },
     _sum: { quantity: true, lineTotalPaise: true },
     orderBy: [{ _sum: { quantity: 'desc' } }, { productId: 'asc' }],
     take: TOP_PRODUCT_COUNT,
@@ -132,10 +137,11 @@ export async function getDashboard(now: Date) {
     deliveriesAssistedToday,
     deliveredWithoutCodeToday,
     goodsNeedChecking,
+    replacements,
   ] = await Promise.all([
-    prisma.order.count({ where: { createdAt: today } }),
+    prisma.order.count({ where: { ...SALES_ONLY, createdAt: today } }),
     prisma.order.groupBy({ by: ['orderStatus'], _count: { _all: true } }),
-    prisma.order.count({ where: { deliveredAt: today } }),
+    prisma.order.count({ where: { ...SALES_ONLY, deliveredAt: today } }),
     prisma.order.aggregate({ where: { deliveredAt: today }, _sum: { grandTotalPaise: true } }),
     netCashBetween(today.gte, today.lt),
     prisma.order.aggregate({
@@ -163,6 +169,7 @@ export async function getDashboard(now: Date) {
     prisma.deliveryVerification.count({ where: { method: 'SHOP_ASSISTED', verifiedAt: today } }),
     prisma.order.count({ where: { deliveredAt: today, deliveryCodeRule: { not: null }, deliveryVerifiedBy: null } }),
     prisma.order.count({ where: { goodsNeedChecking: true } }),
+    replacementCounts(),
   ]);
 
   const ordersByStatus = Object.fromEntries(
@@ -192,6 +199,7 @@ export async function getDashboard(now: Date) {
     deliveriesAssistedToday,
     deliveredWithoutCodeToday,
     goodsNeedChecking,
+    ...replacements,
     // Cash collected by riders and not yet handed to the shop.
     cashWithRidersPaise: await cashWithRiders(),
     ordersByStatus,

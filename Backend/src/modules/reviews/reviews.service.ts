@@ -3,6 +3,7 @@ import { AppError, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { pageArgs, pageResult, type PageParams } from '../../lib/pagination.js';
 import { prisma, type TransactionClient } from '../../lib/prisma.js';
 import { emitReviewDecision } from '../notifications/emitters.js';
+import { SALES_ONLY } from '../orders/order-lifecycle.js';
 import { readSettings } from '../settings/settings.service.js';
 import type { AdminQuery, PublicQuery, ReviewInput } from './reviews.schemas.js';
 
@@ -51,7 +52,7 @@ async function productExists(productId: string, active = true) {
   return product;
 }
 async function purchase(tx: TransactionClient, productId: string, accountId: string, policy: Policy) {
-  return tx.orderItem.findFirst({ where: { productId, order: { accountId, orderStatus: 'DELIVERED', deliveredAt: {
+  return tx.orderItem.findFirst({ where: { productId, order: { ...SALES_ONLY, accountId, orderStatus: 'DELIVERED', deliveredAt: {
     not: null, ...(policy.purchaseWindowDays ? { gte: new Date(Date.now() - policy.purchaseWindowDays * 86400000) } : {}),
   }, ...(policy.requireCollectedPayment ? { paymentStatus: 'COLLECTED' } : {}) } }, orderBy: [{ order: { deliveredAt: 'desc' } }, { id: 'asc' }], select: { id: true } });
 }

@@ -344,6 +344,12 @@ export function returnPolicy(settings: SettingsReader): ReturnPolicy {
   };
 }
 
+/** Days a customer may ask for a replacement after delivery, for products without their own: 7 unless the shop changed it. */
+export function replacementWindowDays(settings: SettingsReader): number {
+  const days = Number(settings.text('replacements.windowDays'));
+  return Number.isInteger(days) && days >= 1 && days <= 60 ? days : 7;
+}
+
 /** "1.2.0" as [1, 2, 0]; null for anything else. At most three parts, each at most 5 digits. */
 export function parseAppVersion(value: string): number[] | null {
   const text = value.trim();

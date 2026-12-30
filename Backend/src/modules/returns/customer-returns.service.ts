@@ -4,10 +4,10 @@ import { prisma, type TransactionClient } from '../../lib/prisma.js';
 import { shopDayKey, startOfShopDay } from '../../lib/time.js';
 import { readSettings, returnPolicy, type ReturnPolicy } from '../settings/settings.service.js';
 import type { CreateCustomerReturnInput, ReturnItemsInput } from './customer-returns.schemas.js';
-import { quoteRefund, type RefundQuote } from './refund-amounts.js';
+import type { RefundQuote } from './refund-amounts.js';
 import {
-  checkReturnItems, CLOSED_WITHOUT_RETURN, fingerprint, hasOpenCase, insertReturnCase, lockOrderRow, moneySummary, orderSelect,
-  purchasedLines, recordReturnEvent, type OrderRow, type PurchasedLine,
+  checkReturnItems, deliveryRefunded, fingerprint, hasOpenCase, insertReturnCase, lockOrderRow, moneySummary, orderSelect,
+  purchasedLines, quoteChainRefund, recordReturnEvent, type OrderRow, type PurchasedLine,
 } from './return-cases.js';
 
 /**
@@ -29,6 +29,8 @@ export const REASON_LABELS: Record<ReturnCustomerReason, string> = {
   NOT_AS_DESCRIBED: 'Not as described',
   NO_LONGER_NEEDED: 'No longer needed',
   OTHER: 'Other reason',
+  DEFECTIVE: 'Not working',
+  MISSING_PARTS: 'Parts missing',
 };
 
 export type BlockedReason = 'RETURNS_OFF' | 'NOT_DELIVERED' | 'NOT_PAID' | 'WINDOW_CLOSED' | 'RETURN_OPEN' | 'NOTHING_RETURNABLE';
@@ -109,7 +111,7 @@ async function evaluate(tx: TransactionClient, order: OrderRow, policy: ReturnPo
   const lines = await purchasedLines(tx, order.id);
   const open = await hasOpenCase(tx, order.id);
   const summary = await moneySummary(tx, order);
-  const deliveryAlreadyRefunded = (await tx.returnCase.count({ where: { orderId: order.id, status: { notIn: [...CLOSED_WITHOUT_RETURN] }, deliveryRefundPaise: { gt: 0 } } })) > 0;
+  const deliveryAlreadyRefunded = await deliveryRefunded(tx, order.id);
   // Windows count from the earlier of the first delivery (kept through a status-only correction) and this delivery.
   // A genuine redelivery cleared the first, so both are then the new delivery.
   const windowStart = order.returnWindowStartsAt && order.deliveredAt
@@ -127,7 +129,8 @@ async function evaluate(tx: TransactionClient, order: OrderRow, policy: ReturnPo
       productName: line.productName,
       packLabel: line.packLabel,
       productImage: line.productImage,
-      unitPricePaise: line.unitPricePaise,
+      // A replaced unit is worth what was paid for the one it replaced.
+      unitPricePaise: line.root?.unitPricePaise ?? line.unitPricePaise,
       purchasedQuantity: line.quantity,
       alreadyReturnedQuantity: Math.min(line.alreadyReturned, line.quantity),
       // The product's setting when it was bought, not today's.
@@ -173,15 +176,7 @@ function priceItems(order: OrderRow, evaluation: Evaluation, items: ReturnItemsI
       throw unprocessable('ITEM_NOT_RETURNABLE', `The time to return ${line.productName} has passed. Please call the shop if something is wrong.`, { orderItemId: line.id, lastDay: view?.lastDay ?? null });
     }
   }
-  return quoteRefund({
-    order,
-    lines: evaluation.lines.map((line) => ({
-      id: line.id, quantity: line.quantity, lineTotalPaise: line.lineTotalPaise, alreadyReturned: line.alreadyReturned,
-      returning: items.find((item) => item.orderItemId === line.id)?.quantity ?? 0,
-    })),
-    alreadyRefundedPaise: evaluation.alreadyRefundedPaise,
-    deliveryAlreadyRefunded: evaluation.deliveryAlreadyRefunded,
-  });
+  return quoteChainRefund(order, evaluation.lines, items, { refundedPaise: evaluation.alreadyRefundedPaise, delivery: evaluation.deliveryAlreadyRefunded });
 }
 
 function eligibilityView(evaluation: Evaluation, policy: ReturnPolicy) {
@@ -203,7 +198,9 @@ export async function getCustomerReturns(accountId: string, orderNumber: string,
   return prisma.$transaction(async (tx) => {
     const order = await findAccountOrder(tx, accountId, orderNumber);
     const evaluation = await evaluate(tx, order, policy, now);
-    const cases = await tx.returnCase.findMany({ where: { orderId: order.id }, include: customerCaseInclude, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
+    // Apps and the website refuse a kind of case they do not know, and then show none at all. Replacements stay out
+    // of this list until they can show them; one changed to a refund is an ordinary return and is listed.
+    const cases = await tx.returnCase.findMany({ where: { orderId: order.id, kind: { not: 'REPLACEMENT' } }, include: customerCaseInclude, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
     return { orderNumber: order.orderNumber, eligibility: eligibilityView(evaluation, policy), cases: cases.map((row) => toCustomerCase(row, accountId)) };
   }, { isolationLevel: 'RepeatableRead' });
 }

@@ -2,6 +2,7 @@ import type { Coupon } from '../../generated/prisma/client.js';
 import { conflict } from '../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../lib/prisma.js';
 import { shopDayKey } from '../../lib/time.js';
+import { SALES_ONLY } from '../orders/order-lifecycle.js';
 
 /**
  * Coupons at checkout. One coupon per order; it comes off the items, never off the delivery charge.
@@ -73,7 +74,7 @@ export async function checkCoupon(tx: TransactionClient, cart: CartCheck): Promi
   if (usedBefore >= coupon.usesPerCustomer) {
     return { reason: 'ALREADY_USED', message: coupon.usesPerCustomer === 1 ? 'This coupon can be used once per customer.' : `This coupon can be used ${coupon.usesPerCustomer} times per customer.` };
   }
-  if (coupon.firstOrderOnly && (await tx.order.count({ where: sameCustomer })) > 0) {
+  if (coupon.firstOrderOnly && (await tx.order.count({ where: { ...sameCustomer, ...SALES_ONLY } })) > 0) {
     return { reason: 'FIRST_ORDER_ONLY', message: 'This coupon is only for a first order.' };
   }
   if ((await tx.order.count({ where: { ...NOT_CANCELLED, couponId: coupon.id } })) >= coupon.maxUses) {
@@ -109,7 +110,7 @@ export async function listOfferedCoupons(accountId: string, now = new Date()) {
   const [all, own, ownOrders] = await Promise.all([
     prisma.order.groupBy({ by: ['couponId'], where: { ...NOT_CANCELLED, couponId }, _count: true }),
     prisma.order.groupBy({ by: ['couponId'], where: { ...NOT_CANCELLED, couponId, accountId }, _count: true }),
-    prisma.order.count({ where: { ...NOT_CANCELLED, accountId } }),
+    prisma.order.count({ where: { ...NOT_CANCELLED, ...SALES_ONLY, accountId } }),
   ]);
   const usesOf = (rows: typeof all, id: string) => rows.find((row) => row.couponId === id)?._count ?? 0;
   return running

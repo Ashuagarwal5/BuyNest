@@ -4,7 +4,7 @@ import type { OpenBoxReason } from '../../../generated/prisma/client.js';
 import { AppError, conflict, notFound, unprocessable } from '../../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
 import { readVerification, sendDeliveryCode, verificationState, verifyDeliveryCode, type VerificationGuard } from '../../delivery/delivery-verification.service.js';
-import type { StatusRequestKey } from '../../orders/order-lifecycle.js';
+import { lockOrderForChange, type StatusRequestKey } from '../../orders/order-lifecycle.js';
 import type { AdminContext } from '../auth/session.js';
 import { changeOrderStatusInTx } from '../orders/admin-orders.service.js';
 import { receivePaymentInTx } from '../payments/payments.service.js';
@@ -59,7 +59,7 @@ const storedKey = (request: { requestId: string; fingerprint: string } | undefin
  * if the order has since moved to someone else. Anything else must still be the rider's order.
  */
 async function openOrderAction(tx: TransactionClient, orderId: string, rider: AdminContext, request?: { requestId: string; fingerprint: string }) {
-  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+  await lockOrderForChange(tx, orderId);
   const order = await tx.order.findUnique({
     where: { id: orderId },
     select: { id: true, riderId: true, orderStatus: true, grandTotalPaise: true, amountPaidPaise: true },

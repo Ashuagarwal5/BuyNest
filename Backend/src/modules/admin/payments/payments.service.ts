@@ -39,9 +39,10 @@ async function lockOrder(tx: TransactionClient, orderId: string): Promise<Locked
   await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
   const order = await tx.order.findUnique({
     where: { id: orderId },
-    select: { id: true, orderStatus: true, paymentStatus: true, grandTotalPaise: true, amountPaidPaise: true },
+    select: { id: true, kind: true, orderStatus: true, paymentStatus: true, grandTotalPaise: true, amountPaidPaise: true },
   });
   if (!order) throw notFound('ORDER_NOT_FOUND', 'This order does not exist.');
+  if (order.kind === 'REPLACEMENT') throw unprocessable('PAYMENT_NOT_ALLOWED', 'This is a replacement: there is nothing to pay, collect or refund on it.');
   return order;
 }
 

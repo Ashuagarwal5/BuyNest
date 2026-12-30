@@ -12,6 +12,7 @@ import { uploadedFileExists } from '../../media/media-storage.js';
 import { UPLOAD_URL_PREFIX } from '../../media/media-types.js';
 import type { AdminContext } from '../auth/session.js';
 import type {
+  CategoryReplacementBody,
   CreateProductBody,
   InventoryAdjustmentBody,
   ListProductsQuery,
@@ -69,6 +70,8 @@ function toAdminProduct(product: ProductWithRelations) {
     isNew: product.isNew,
     allowBackorder: product.allowBackorder,
     isReturnable: product.isReturnable,
+    isReplaceable: product.isReplaceable,
+    replacementWindowDays: product.replacementWindowDays,
     procurementCostPaise: product.procurementCostPaise,
     gstRatePercent: product.gstRatePercent,
     hsnCode: product.hsnCode,
@@ -288,6 +291,8 @@ export async function createProduct(body: CreateProductBody, admin: AdminContext
         isActive: body.isActive,
         allowBackorder: body.allowBackorder ?? false,
         isReturnable: body.isReturnable ?? true,
+        isReplaceable: body.isReplaceable ?? false,
+        replacementWindowDays: body.replacementWindowDays ?? null,
         procurementCostPaise: body.procurementCostPaise ?? null,
         gstRatePercent: body.gstRatePercent ?? null,
         hsnCode: body.hsnCode ?? null,
@@ -317,6 +322,26 @@ export async function createProduct(body: CreateProductBody, admin: AdminContext
   } catch (error) {
     return translateUniqueViolation(error);
   }
+}
+
+/**
+ * Sets the replacement terms of every product in a category and below it. Orders already placed keep the terms they
+ * were bought with. Products are locked in id order, like checkout, so the two cannot block each other.
+ */
+export async function setCategoryReplacement(body: CategoryReplacementBody): Promise<{ products: number }> {
+  await assertCategoryExists(body.categoryId);
+  const categoryId = { in: descendantIds(body.categoryId, await loadCategoryNodes()) };
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.product.findMany({ where: { categoryId }, select: { id: true }, orderBy: { id: 'asc' } });
+    const ids = rows.map((row) => row.id);
+    if (ids.length === 0) return { products: 0 };
+    await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
+    const { count } = await tx.product.updateMany({
+      where: { id: { in: ids } },
+      data: { isReplaceable: body.isReplaceable, replacementWindowDays: body.isReplaceable ? body.replacementWindowDays : null },
+    });
+    return { products: count };
+  });
 }
 
 /**

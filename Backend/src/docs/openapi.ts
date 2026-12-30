@@ -41,6 +41,7 @@ import {
   reopenDeliveryBodySchema,
 } from '../modules/admin/orders/admin-orders.schemas.js';
 import {
+  categoryReplacementBodySchema,
   createProductBodySchema,
   inventoryAdjustmentBodySchema,
   listProductsQuerySchema as adminListProductsQuerySchema,
@@ -618,11 +619,11 @@ const schemas: Record<string, Json> = {
   },
   ReturnCase: {
     type: 'object',
-    description: 'A return or refund case. The full case also carries its items, the order and every action (`events`).',
+    description: 'A return, refund or replacement case. The full case also carries its items, the order and every action (`events`).',
     additionalProperties: true,
     properties: {
       id: { type: 'string' }, orderId: { type: 'string' },
-      kind: { type: 'string', enum: ['RETURN_ONLY', 'REFUND_ONLY', 'RETURN_REFUND'] },
+      kind: { type: 'string', enum: ['RETURN_ONLY', 'REFUND_ONLY', 'RETURN_REFUND', 'REPLACEMENT'] },
       status: { type: 'string', enum: ['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED', 'WITHDRAWN'] },
       goodsStage: { type: 'string', enum: ['NOT_NEEDED', 'WAITING', 'PICKUP_SCHEDULED', 'PICKED_UP', 'RECEIVED', 'WITH_CUSTOMER'] },
       refundTiming: { type: 'string', enum: ['AT_PICKUP', 'AFTER_INSPECTION'] },
@@ -636,6 +637,7 @@ const schemas: Record<string, Json> = {
       customerRejectionReason: { type: ['string', 'null'], description: 'What the customer was told when the case was rejected. The staff note stays private.' },
       withdrawnAt: { type: ['string', 'null'], format: 'date-time' },
       deliveryRefundPaise: { type: 'integer', description: 'Part of the requested amount that is the order\'s delivery charge (refunded at most once per order).' },
+      replacement: { type: ['object', 'null'], additionalProperties: true, description: 'For a replacement (also after it became a refund): how it is replaced (`mode`), what was wrong (`faultReason`), the Rs 0 replacement `order` with `awaitingStock` and `stockReady`, which replacement of this item it is (`number`), and any refund offered or agreed.' },
     },
   },
   CustomerReturnCase: {
@@ -644,7 +646,7 @@ const schemas: Record<string, Json> = {
     properties: {
       id: { type: 'string' }, reference: { type: 'string', example: 'RT-4F2A9C' },
       status: { type: 'string', enum: ['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED', 'WITHDRAWN'] },
-      kind: { type: 'string', enum: ['RETURN_ONLY', 'REFUND_ONLY', 'RETURN_REFUND'] },
+      kind: { type: 'string', enum: ['RETURN_ONLY', 'REFUND_ONLY', 'RETURN_REFUND', 'REPLACEMENT'] },
       requestedBy: { type: 'string', enum: ['SHOP', 'CUSTOMER'], description: 'SHOP: opened by the shop for the customer.' },
       reason: { type: ['string', 'null'], enum: ['DAMAGED', 'WRONG_ITEM', 'NOT_AS_DESCRIBED', 'NO_LONGER_NEEDED', 'OTHER', null] },
       details: { type: ['string', 'null'] },
@@ -1542,13 +1544,13 @@ const paths: Record<string, Record<string, Json>> = {
   '/admin/orders/{id}/goods-check': {
     post: operation({
       tag: 'Admin: Orders', summary: 'Record the check of refused open-box goods', security: 'admin', parameters: [idParam('Order', ORDER_ID)],
-      description: 'For an order with `handover.goodsNeedChecking`: until then it can neither go out again nor be cancelled (`GOODS_NEED_CHECKING`). Every item of `handover.goodsToCheck`, with how many are fine and how many are written off. KEEP writes damaged units off now and needs enough other free stock; CANCEL releases the hold and writes them off in one step, and needs any money refunded first.',
+      description: 'For an order with `handover.goodsNeedChecking`: until then it can neither go out again nor be cancelled (`GOODS_NEED_CHECKING`). Every item of `handover.goodsToCheck`, with how many are fine and how many are written off. KEEP writes damaged units off now and needs enough other free stock; CANCEL releases the hold and writes them off in one step, and needs any money refunded first. A replacement is never cancelled here: WAIT_FOR_STOCK releases the hold, writes the damaged units off and waits for new stock.',
       body: jsonBody('POST /admin/orders/{id}/goods-check', goodsCheckBodySchema, {
         keep: { summary: 'All fine, send it out again', value: { decision: 'KEEP', items: [{ productId: PRODUCT_ID, backToStock: 2, writeOff: 0 }], note: 'Nothing is damaged' } },
         cancel: { summary: 'One damaged, cancel the order', value: { decision: 'CANCEL', items: [{ productId: PRODUCT_ID, backToStock: 1, writeOff: 1 }], note: 'One cover is torn' } },
       }),
       data: ref('AdminOrder'), example: exampleAdminOrderDetail,
-      errors: [400, 401, 404, [409, 'ADJUSTMENT_BELOW_RESERVED', 'Only 0 other Classmate Notebook A4 are free to replace the 1 written off. Add stock first, or cancel the order.']],
+      errors: [400, 401, 404, [409, 'ADJUSTMENT_BELOW_RESERVED', 'Only 0 other Classmate Notebook A4 are free to replace the 1 written off. Add stock first, or choose the other option.']],
     }),
   },
   '/admin/orders/{id}/reopen-delivery': {
@@ -1654,6 +1656,16 @@ const paths: Record<string, Record<string, Json>> = {
       }),
       data: ref('AdminProduct'), example: exampleAdminProduct,
       errors: [400, 401, [409, 'DUPLICATE_SKU', 'A product with this SKU already exists.'], 404],
+    }),
+  },
+  '/admin/products/category-replacement': {
+    post: operation({
+      tag: 'Admin: Products', summary: 'Set the replacement terms of a whole category', security: 'admin',
+      description: 'Every product of the category and its subcategories. Orders already placed keep the terms they were bought with.',
+      body: jsonBody('POST /admin/products/category-replacement', categoryReplacementBodySchema, {
+        valid: { summary: 'Replaceable for 7 days', value: { categoryId: 'clx9c2k4a0001abcd1234cat00', isReplaceable: true, replacementWindowDays: 7 } },
+      }),
+      data: { type: 'object', properties: { products: { type: 'integer' } } }, example: { products: 42 }, errors: [400, 401, 404],
     }),
   },
   '/admin/products/{id}': {
@@ -1793,9 +1805,10 @@ const paths: Record<string, Record<string, Json>> = {
     }),
     post: operation({
       tag: 'Admin: Returns', summary: 'Open a return or refund case for a delivered order', security: 'admin', status: 201, okDescription: 'Created',
-      description: 'Return only (no money), refund only (no goods) or return and refund. Quantities cannot exceed what is still returnable; only one open case per order. `clientRequestId` makes it safe to retry.',
+      description: 'Return only (no money), refund only (no goods), return and refund, or a replacement for a faulty item (with a `faultReason`, for a fully paid order). Quantities cannot exceed what is still returnable; only one open case per order. `clientRequestId` makes it safe to retry.',
       body: jsonBody('POST /admin/returns', createReturnBody, {
         valid: { summary: 'Return one item for a refund', value: { clientRequestId: REQUEST_ID, orderId: ORDER_ID, kind: 'RETURN_REFUND', reason: 'Wrong colour delivered', requestedAmountPaise: 10500, items: [{ orderItemId: 'clx9i2k4a0001abcd1234item00', quantity: 1 }] } },
+        replacement: { summary: 'Replace a faulty item', value: { clientRequestId: REQUEST_ID, orderId: ORDER_ID, kind: 'REPLACEMENT', faultReason: 'DEFECTIVE', reason: 'The pen does not write', requestedAmountPaise: 0, items: [{ orderItemId: 'clx9i2k4a0001abcd1234item00', quantity: 1 }] } },
       }),
       data: ref('ReturnCase'), example: { ...exampleReturnCase, status: 'REQUESTED', approvedAmountPaise: null }, errors: [400, 401, 404, 409, 422],
     }),
@@ -1818,6 +1831,23 @@ const paths: Record<string, Record<string, Json>> = {
       data: { type: 'object', additionalProperties: true }, example: { from: '2026-11-01', to: '2026-11-04', collectedPaise: 184500, refundedPaise: 10500, netCashMovementPaise: 174000, approvedAwaitingPaise: 0, completedCases: 1 }, errors: [400, 401],
     }),
   },
+  '/admin/returns/replacements-report': {
+    get: operation({
+      tag: 'Admin: Returns', summary: 'Replacements delivered in a period: how many, why and at what cost', security: 'admin',
+      parameters: queryParameters(reconciliationQuery, { from: '2026-11-01', to: '2026-11-04' }),
+      description: 'Cost is what the shop paid for the goods. Units of products without a purchase cost are in `unitsWithoutCost`, not counted as free.',
+      data: { type: 'object', additionalProperties: true },
+      example: { from: '2026-11-01', to: '2026-11-04', replacements: 1, units: 1, costPaise: 6000, unitsWithoutCost: 0, reasons: [{ reason: 'DEFECTIVE', count: 1 }], products: [{ id: PRODUCT_ID, name: 'Classmate Notebook A4', sku: 'STN-001', units: 1, costPaise: 6000, unitsWithoutCost: 0, reasons: { DEFECTIVE: 1 } }] },
+      errors: [400, 401],
+    }),
+  },
+  '/admin/returns/{id}/refund-quote': {
+    get: operation({
+      tag: 'Admin: Returns', summary: 'What a refund instead of a replacement would pay', security: 'admin', parameters: [idParam('Return case', RETURN_ID)],
+      description: 'Worked out from what was paid for the item first bought. Refused once the replacement has left the shop.',
+      data: { type: 'object', additionalProperties: true }, example: { itemsPaise: 10500, deliveryPaise: 0, refundPaise: 10500, limitedByPaid: false }, errors: [401, 404, 409, 422],
+    }),
+  },
   '/admin/returns/order/{id}': {
     get: operation({ tag: 'Admin: Returns', summary: 'An order\'s returnable items, cases and money', security: 'admin', parameters: [idParam('Order', ORDER_ID)], data: { type: 'object', additionalProperties: true }, example: { order: { id: ORDER_ID, orderNumber: ORDER_NUMBER, orderStatus: 'DELIVERED' }, summary: { collectedPaise: 23000, completedRefundPaise: 0, approvedAwaitingPaise: 10500, remainingRefundablePaise: 12500, netCashRetainedPaise: 23000 }, cases: [exampleReturnCase] }, errors: [401, 404] }),
   },
@@ -1830,6 +1860,7 @@ const paths: Record<string, Record<string, Json>> = {
       description: [
         'One endpoint for every step, chosen by `action`: APPROVE, REJECT, SCHEDULE_PICKUP, PICKUP_FAILED, PICK_UP, RECEIVE, RESTOCK, PAY_REFUND and more. A note is always required; doorstep steps may say who did them and when (`performedByName`, `performedAt`).',
         'A refund paid at the door is recorded with PICK_UP and its receipt number; otherwise PAY_REFUND after inspection. Cash handed back by a rider comes out of the cash that rider holds.',
+        'Replacements: APPROVE_REPLACEMENT creates the Rs 0 replacement order and holds real stock, or lets it wait; RESERVE_STOCK (`AWAITING_STOCK` while there is not enough) and WAIT_FOR_STOCK change that; OFFER_REFUND tells the customer the amount; CONVERT_TO_REFUND (agreed by phone) cancels the replacement order and turns the same case into a return with a refund; CLOSE_WITHOUT_REPLACEMENT is for an item that turned out fine at the shop.',
         'Retrying with the same `requestId` and details returns the first result; a receipt number cannot be reused.',
       ].join('\n\n'),
       body: jsonBody('POST /admin/returns/{id}/actions', returnActionBody, {
@@ -1837,6 +1868,8 @@ const paths: Record<string, Record<string, Json>> = {
         schedule: { summary: 'Schedule the pickup with a rider', value: { requestId: REQUEST_ID, note: 'Customer free after 4 pm', action: 'SCHEDULE_PICKUP', pickupDate: '2026-11-05', pickupSlot: '4-6 pm', riderId: RIDER_ID } },
         pickUp: { summary: 'Picked up, refund paid at the door', value: { requestId: REQUEST_ID, note: 'Box opened, all parts there', action: 'PICK_UP', payoutReference: 'DOOR-41' } },
         payRefund: { summary: 'Refund paid later by UPI', value: { requestId: REQUEST_ID, note: 'Paid after inspection', action: 'PAY_REFUND', payoutReference: 'UPI-REF-8822', method: 'UPI' } },
+        replace: { summary: 'Replace: collect the faulty item first', value: { requestId: REQUEST_ID, note: 'Seen on video', action: 'APPROVE_REPLACEMENT', mode: 'PICKUP_FIRST' } },
+        refundInstead: { summary: 'The customer agreed to a refund by phone', value: { requestId: REQUEST_ID, note: 'No stock for two weeks', action: 'CONVERT_TO_REFUND', amountPaise: 10500 } },
         reject: { summary: 'Reject, with a reason for the customer', value: { requestId: REQUEST_ID, note: 'Seal broken, used. Checked photos on WhatsApp.', action: 'REJECT', customerReason: 'The item was used, so it cannot be returned.' } },
       }),
       data: ref('ReturnCase'), example: { ...exampleReturnCase, goodsStage: 'PICKED_UP', refundPaidAt: NOW, payoutReference: 'DOOR-41' },

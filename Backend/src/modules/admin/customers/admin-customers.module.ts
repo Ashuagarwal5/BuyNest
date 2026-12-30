@@ -11,6 +11,7 @@ import { sendSuccess } from '../../../lib/http.js';
 import { paginationQuery, pageArgs, pageResult, searchText, shopDay } from '../../../lib/pagination.js';
 import { idParamsSchema } from '../../../lib/params.js';
 import { prisma } from '../../../lib/prisma.js';
+import { SALES_ONLY } from '../../orders/order-lifecycle.js';
 
 // Segments match the tags shown on a customer: first (1 order), repeat (2 to 4), regular (5+).
 // "returning" is everyone with 2 or more orders, for the Repeat buyers count.
@@ -92,12 +93,13 @@ const NO_ORDERS: Stats = {
  *  - orderCount, lastOrderAt and firstOrderAt count every order, cancelled ones included.
  *  - totalOrderValuePaise is what the customer has actually bought: cancelled orders and failed
  *    deliveries are left out.
+ *  - replacements (Rs 0 orders for faulty items) are not counted, neither as orders nor as returns.
  *  - cashPendingPaise is delivered cash-on-delivery money not yet recorded as collected.
  */
 async function loadStats(customerIds?: string[]): Promise<Map<string, Stats>> {
   const rows = await prisma.order.groupBy({
     by: ['customerId', 'orderStatus', 'paymentStatus'],
-    where: customerIds ? { customerId: { in: customerIds } } : {},
+    where: { ...SALES_ONLY, ...(customerIds ? { customerId: { in: customerIds } } : {}) },
     _count: { _all: true },
     _sum: { grandTotalPaise: true, amountPaidPaise: true },
     _max: { createdAt: true },
@@ -130,11 +132,11 @@ async function loadStats(customerIds?: string[]): Promise<Map<string, Stats>> {
 
   const [cases, cancelled] = await Promise.all([
     prisma.returnCase.findMany({
-      where: customerIds ? { order: { customerId: { in: customerIds } } } : {},
+      where: { kind: { not: 'REPLACEMENT' }, ...(customerIds ? { order: { customerId: { in: customerIds } } } : {}) },
       select: { status: true, approvedAmountPaise: true, refundPaidAt: true, order: { select: { customerId: true } } },
     }),
     prisma.order.findMany({
-      where: { orderStatus: 'CANCELLED', ...(customerIds ? { customerId: { in: customerIds } } : {}) },
+      where: { ...SALES_ONLY, orderStatus: 'CANCELLED', ...(customerIds ? { customerId: { in: customerIds } } : {}) },
       select: { customerId: true, orderStatus: true, statusHistory: { select: { status: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } } },
     }),
   ]);
@@ -288,18 +290,19 @@ adminCustomersRouter.get('/:id', async (req, res) => {
         orderStatus: true,
         paymentStatus: true,
         grandTotalPaise: true,
+        kind: true,
         createdAt: true,
         _count: { select: { items: true } },
       },
     }),
     prisma.order.findMany({
-      where: { customerId: id },
+      where: { ...SALES_ONLY, customerId: id },
       orderBy: { createdAt: 'desc' },
       select: { addressLine1: true, addressLine2: true, area: true, landmark: true, city: true, pincode: true, createdAt: true },
     }),
     prisma.orderItem.groupBy({
       by: ['productId', 'productName'],
-      where: { order: { customerId: id, orderStatus: { notIn: ['CANCELLED', 'DELIVERY_FAILED'] } } },
+      where: { order: { ...SALES_ONLY, customerId: id, orderStatus: { notIn: ['CANCELLED', 'DELIVERY_FAILED'] } } },
       _sum: { quantity: true, lineTotalPaise: true },
     }),
     prisma.returnCase.findMany({
@@ -356,7 +359,7 @@ adminCustomersRouter.get('/:id/orders', async (req, res) => {
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       ...pageArgs(query),
       select: {
-        id: true, orderNumber: true, orderStatus: true, paymentStatus: true, grandTotalPaise: true, createdAt: true,
+        id: true, orderNumber: true, orderStatus: true, paymentStatus: true, grandTotalPaise: true, kind: true, createdAt: true,
         _count: { select: { items: true } },
         statusHistory: { select: { status: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },
         returnCases: { select: { status: true, kind: true, approvedAmountPaise: true, refundPaidAt: true } },

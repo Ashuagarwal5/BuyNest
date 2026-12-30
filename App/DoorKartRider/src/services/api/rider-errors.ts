@@ -101,6 +101,9 @@ export const SERVER_CODE_CATEGORY: Readonly<Record<string, ErrorCategory>> = {
   OPEN_BOX_CHECK_REQUIRED: 'BUSINESS_REFUSAL',
   // The shop's own: refused goods wait to be checked.
   GOODS_NEED_CHECKING: 'BUSINESS_REFUSAL',
+  // A replacement for a faulty item that is not ready to go out.
+  AWAITING_STOCK: 'BUSINESS_REFUSAL',
+  REPLACEMENT_NOT_ELIGIBLE: 'BUSINESS_REFUSAL',
   // Sent to the shop with "Send to the shop": never applied after that.
   OPERATION_REPORTED: 'BUSINESS_REFUSAL',
   // The shop's own answers when it closes such an update; a rider never gets them.

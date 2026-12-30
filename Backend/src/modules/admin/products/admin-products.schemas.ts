@@ -84,6 +84,10 @@ const productFields = {
   allowBackorder: z.boolean(),
   /** Whether customers may ask to return it in the app. Each order line keeps the value it was bought with. */
   isReturnable: z.boolean(),
+  /** Whether customers may ask for a replacement of a faulty one. Each order line keeps the value it was bought with. */
+  isReplaceable: z.boolean(),
+  /** Days customers may ask for a replacement after delivery; null = the shop-wide default. */
+  replacementWindowDays: z.number().int().min(1, 'From 1 to 60 days').max(60, 'From 1 to 60 days').nullable(),
   /** A timed sale: all three together, or all null for none. Checked as a group below. */
   salePricePaise: paise.nullable(),
   saleStartsAt: z.iso.datetime({ offset: true }).nullable().transform((value) => (value === null ? null : new Date(value))),
@@ -178,6 +182,8 @@ export const createProductBodySchema = z
     isActive: productFields.isActive.default(true),
     allowBackorder: productFields.allowBackorder.default(false),
     isReturnable: productFields.isReturnable.default(true),
+    isReplaceable: productFields.isReplaceable.default(false),
+    replacementWindowDays: productFields.replacementWindowDays.default(null),
     salePricePaise: productFields.salePricePaise.default(null),
     saleStartsAt: productFields.saleStartsAt.default(null),
     saleEndsAt: productFields.saleEndsAt.default(null),
@@ -225,6 +231,8 @@ export const updateProductBodySchema = z
     isActive: productFields.isActive,
     allowBackorder: productFields.allowBackorder,
     isReturnable: productFields.isReturnable,
+    isReplaceable: productFields.isReplaceable,
+    replacementWindowDays: productFields.replacementWindowDays,
     salePricePaise: productFields.salePricePaise,
     saleStartsAt: productFields.saleStartsAt,
     saleEndsAt: productFields.saleEndsAt,
@@ -251,11 +259,21 @@ export const updateProductBodySchema = z
 type CreateProductParsed = z.infer<typeof createProductBodySchema>;
 /** Fields added after the first release; scripts that create products may leave them out. */
 type OptionalCreateField =
-  | 'allowBackorder' | 'isReturnable' | 'minOrderQuantity' | 'deliveryChargeMode' | 'deliveryChargePaise' | 'returnWindowDays' | 'openBoxDelivery' | 'salePricePaise' | 'saleStartsAt' | 'saleEndsAt' | 'procurementCostPaise' | 'gstRatePercent' | 'hsnCode'
+  | 'allowBackorder' | 'isReturnable' | 'isReplaceable' | 'replacementWindowDays' | 'minOrderQuantity' | 'deliveryChargeMode' | 'deliveryChargePaise' | 'returnWindowDays' | 'openBoxDelivery' | 'salePricePaise' | 'saleStartsAt' | 'saleEndsAt' | 'procurementCostPaise' | 'gstRatePercent' | 'hsnCode'
   | 'weightGrams' | 'lengthMm' | 'widthMm' | 'heightMm';
 export type CreateProductBody = Omit<CreateProductParsed, 'kind' | OptionalCreateField> &
   Partial<Pick<CreateProductParsed, OptionalCreateField>> & { kind?: 'STANDARD' | 'COMBO' };
 export type UpdateProductBody = z.infer<typeof updateProductBodySchema>;
+
+/** Replacement terms for every product of a category and its subcategories at once. */
+export const categoryReplacementBodySchema = z.strictObject({
+  categoryId: z.string().trim().min(1).max(100),
+  isReplaceable: productFields.isReplaceable,
+  replacementWindowDays: productFields.replacementWindowDays,
+}).refine((body) => body.isReplaceable || body.replacementWindowDays === null, {
+  path: ['replacementWindowDays'], message: 'Days only apply to replaceable products',
+});
+export type CategoryReplacementBody = z.infer<typeof categoryReplacementBodySchema>;
 
 export const listProductsQuerySchema = z.object({
   ...paginationQuery,

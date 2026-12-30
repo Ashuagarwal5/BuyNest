@@ -1,5 +1,6 @@
 import { cancelledBy } from '../../../lib/order-cancel.js';
 import { prisma } from '../../../lib/prisma.js';
+import { SALES_ONLY } from '../../orders/order-lifecycle.js';
 
 const TOP = 5;
 
@@ -20,7 +21,7 @@ const rank = (rows: Ranked[]) => rows.sort((a, b) => b.salesPaise - a.salesPaise
 export async function getInsights(from: Date) {
   const [orders, riskyOpenOrders, outOfStock] = await Promise.all([
     prisma.order.findMany({
-      where: { createdAt: { gte: from } },
+      where: { ...SALES_ONLY, createdAt: { gte: from } },
       select: {
         id: true, orderStatus: true, grandTotalPaise: true, area: true, customerId: true, customerName: true,
         statusHistory: { select: { status: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },

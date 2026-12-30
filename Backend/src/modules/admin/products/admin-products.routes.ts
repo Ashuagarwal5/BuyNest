@@ -6,6 +6,7 @@ import { sendSuccess } from '../../../lib/http.js';
 import { idParamsSchema } from '../../../lib/params.js';
 import { getAdmin } from '../../../middleware/admin-auth.js';
 import {
+  categoryReplacementBodySchema,
   createProductBodySchema,
   inventoryAdjustmentBodySchema,
   listProductsQuerySchema,
@@ -17,6 +18,7 @@ import {
   getProduct,
   listBrands,
   listProducts,
+  setCategoryReplacement,
   updateProduct,
 } from './admin-products.service.js';
 
@@ -33,6 +35,11 @@ adminProductsRouter.get('/brands', async (_req, res) => {
 adminProductsRouter.post('/', async (req, res) => {
   const body = createProductBodySchema.parse(req.body);
   sendSuccess(res, await createProduct(body, getAdmin(res)), 201);
+});
+
+/** Replacement terms for a whole category at once. */
+adminProductsRouter.post('/category-replacement', async (req, res) => {
+  sendSuccess(res, await setCategoryReplacement(categoryReplacementBodySchema.parse(req.body)));
 });
 
 adminProductsRouter.get('/:id', async (req, res) => {

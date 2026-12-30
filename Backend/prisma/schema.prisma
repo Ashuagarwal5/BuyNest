@@ -126,6 +126,10 @@ model Product {
   // Whether customers may ask to return it from the app. Copied onto each order line at purchase, so a later
   // change never takes back (or grants) a return the customer bought with. Staff can still return anything.
   isReturnable      Boolean  @default(true)
+  // Whether customers may ask for a replacement of a faulty item, and for how many days after delivery (null = the
+  // shop-wide default). Copied onto each order line at purchase, like the return terms. Staff can always replace.
+  isReplaceable         Boolean @default(false)
+  replacementWindowDays Int?
   // What one unit costs the shop to buy. Admin-only: never part of a customer response.
   procurementCostPaise Int?
   // GST slab in percent (0, 5, 12, 18 or 28). Selling prices are GST-inclusive.
@@ -348,6 +352,13 @@ model Order {
   // Refused open-box goods came back: staff must check them before the order goes out again or is cancelled.
   goodsNeedChecking  Boolean   @default(false)
 
+  // A replacement order and the case it belongs to (on the original order). Null on every order a customer placed.
+  kind               OrderKind @default(STANDARD)
+  replacementCaseId  String?
+  // A replacement with no free stock: it holds none (nothing is reserved), so it cannot be packed or sent out, and
+  // cancelling it releases nothing.
+  awaitingStock      Boolean   @default(false)
+
   customer              Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
   account               Account?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
   deliveryArea          DeliveryArea           @relation(fields: [deliveryAreaId], references: [id], onDelete: Restrict)
@@ -360,7 +371,8 @@ model Order {
   riderCashEntries      RiderCashEntry[]
   phoneUpdates          RiderOperationSettlement[]
   deliveryVerifications DeliveryVerification[]
-  returnCases           ReturnCase[]
+  returnCases           ReturnCase[]           @relation("CaseOrder")
+  replacementCase       ReturnCase?            @relation("CaseReplacementOrders", fields: [replacementCaseId], references: [id], onDelete: Restrict)
   inventoryTransactions InventoryTransaction[]
   coupon                Coupon?                @relation(fields: [couponId], references: [id], onDelete: Restrict)
 
@@ -372,6 +384,8 @@ model Order {
   @@index([createdAt])
   @@index([deliveredAt])
   @@index([paymentCollectedAt])
+  @@index([replacementCaseId])
+  @@index([kind, orderStatus])
 }
 
 enum DeliveryVerificationStatus {
@@ -471,12 +485,28 @@ model OrderItem {
   // The return window in days that applied when bought (the shop default already resolved into a number).
   returnWindowDays    Int?
   openBoxPromised     Boolean?
+  // The replacement terms that applied when bought (false on lines from before they existed).
+  isReplaceable         Boolean @default(false)
+  replacementWindowDays Int?
+  // Only on the lines of a replacement order: the line whose unit it replaces, the line first bought (refunds are
+  // always worked out from that one), and how many replacements deep it is (1, 2, ...).
+  replacesOrderItemId   String?
+  rootOrderItemId       String?
+  replacementGeneration Int     @default(0)
+  // What one unit cost the shop when the replacement was made, for the replacements report. Null = not known.
+  unitCostPaise         Int?
 
+  replaces     OrderItem?  @relation("LineReplaces", fields: [replacesOrderItemId], references: [id], onDelete: Restrict)
+  replacedBy   OrderItem[] @relation("LineReplaces")
+  root         OrderItem?  @relation("LineRoot", fields: [rootOrderItemId], references: [id], onDelete: Restrict)
+  replacements OrderItem[] @relation("LineRoot")
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   reviews Review[]
   @@index([orderId, productId])
+  @@index([replacesOrderItemId])
+  @@index([rootOrderItemId])
   returnItems ReturnCaseItem[]
 }
 
@@ -531,10 +561,31 @@ model OrderPayment {
   @@index([method, happenedAt])
 }
 
+// STANDARD: bought by a customer. REPLACEMENT: a good item sent for a faulty one, at no charge. It is always ₹0 and
+// counted as paid, belongs to a REPLACEMENT case on the original order, and is never a sale in any report.
+enum OrderKind {
+  STANDARD
+  REPLACEMENT
+}
+
 enum ReturnCaseKind {
   RETURN_ONLY
   REFUND_ONLY
   RETURN_REFUND
+  // The faulty goods come back and a good one is sent. Becomes RETURN_REFUND when the customer agrees to a refund.
+  REPLACEMENT
+}
+
+// How a replacement happens: both items change hands in one visit, or the faulty one is collected and checked first.
+enum ReplacementMode {
+  SWAP
+  PICKUP_FIRST
+}
+
+// How the customer agreed to a refund instead of a replacement: in the app, or by phone to the shop.
+enum RefundAgreement {
+  APP
+  PHONE
 }
 
 enum ReturnCaseStatus {
@@ -559,6 +610,8 @@ enum ReturnCustomerReason {
   NOT_AS_DESCRIBED
   NO_LONGER_NEEDED
   OTHER
+  DEFECTIVE
+  MISSING_PARTS
 }
 
 // Who performed a step in a case's history.
@@ -626,8 +679,23 @@ model ReturnCase {
   withdrawnAt          DateTime?
   // The order's delivery charge, when this case refunds it (only once per order, see refund-amounts.ts).
   deliveryRefundPaise  Int @default(0)
+  // Replacement cases only (kept after one becomes a refund). The mode is chosen when the shop approves.
+  replacementMode      ReplacementMode?
+  faultReason          ReturnCustomerReason?
+  // The replacement is with the customer. The case closes once this and receivedAt are both set.
+  replacedAt           DateTime?
+  // A refund the shop offers instead (no stock, for example), and the customer's agreement, which turns the case
+  // into a RETURN_REFUND from convertedAt on.
+  refundOfferPaise     Int?
+  refundOfferedAt      DateTime?
+  refundOfferedByName  String?
+  refundAgreedBy       RefundAgreement?
+  refundAgreedByName   String?
+  convertedAt          DateTime?
   updatedAt            DateTime @updatedAt
-  order                Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  // Always the order first bought, also when the faulty unit came from an earlier replacement.
+  order                Order @relation("CaseOrder", fields: [orderId], references: [id], onDelete: Restrict)
+  replacementOrders    Order[] @relation("CaseReplacementOrders")
   requestedByAccount   Account? @relation(fields: [requestedByAccountId], references: [id], onDelete: SetNull)
   pickupRider          AdminUser? @relation("PickupRider", fields: [pickupRiderId], references: [id], onDelete: Restrict)
   riderAssignments     RiderAssignment[]
@@ -1422,6 +1490,8 @@ enum SecurityAuditAction {
   LOCATION_CHECKED
   DELIVERY_VERIFICATION_ASSISTED
   GOODS_CHECKED
+  REPLACEMENT_SWAP_UNDONE
+  REPLACEMENT_LIMIT_OVERRIDDEN
 }
 
 /**

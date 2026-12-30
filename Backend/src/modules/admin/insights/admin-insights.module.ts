@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { descendantIds, loadCategoryNodes } from '../../../lib/category-tree.js';
 import { sendSuccess } from '../../../lib/http.js';
 import { cancelledBy } from '../../../lib/order-cancel.js';
 import { shopDay } from '../../../lib/pagination.js';
 import { prisma } from '../../../lib/prisma.js';
 import { shopDateRange, shopDayKey, shopDayRange } from '../../../lib/time.js';
+import { SALES_ONLY } from '../../orders/order-lifecycle.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAYS = 30;
@@ -58,6 +60,9 @@ interface PlaceRow {
   topQuantity: number;
 }
 
+/** Returns and refunds. A replaced item is the shop's fault, so it says nothing about a customer or a sale. */
+const REAL_RETURNS = { status: { notIn: ['REJECTED', 'WITHDRAWN'] }, kind: { not: 'REPLACEMENT' } } satisfies Prisma.ReturnCaseWhereInput;
+
 /**
  * Everything is counted by the day an order was PLACED, so the three views of one period agree
  * with each other. "Previous" is the same number of days immediately before.
@@ -84,7 +89,7 @@ export async function getShopInsights(query: z.infer<typeof querySchema>, now: D
 
   const [orders, history] = await Promise.all([
     prisma.order.findMany({
-      where: { ...matching, createdAt: { gte: previousStart, lt: end } },
+      where: { ...SALES_ONLY, ...matching, createdAt: { gte: previousStart, lt: end } },
       select: {
         createdAt: true, orderStatus: true, grandTotalPaise: true, area: true, city: true, pincode: true, customerId: true,
         items: {
@@ -95,7 +100,7 @@ export async function getShopInsights(query: z.infer<typeof querySchema>, now: D
           },
         },
         statusHistory: { select: { status: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },
-        returnCases: { where: { status: { notIn: ['REJECTED', 'WITHDRAWN'] } }, select: { items: { select: { quantity: true, orderItem: { select: { productId: true } } } } } },
+        returnCases: { where: REAL_RETURNS, select: { items: { select: { quantity: true, orderItem: { select: { productId: true } } } } } },
       },
     }),
     // A customer's record over all time: whether they are reliable must not depend on the dates chosen.
@@ -104,10 +109,11 @@ export async function getShopInsights(query: z.infer<typeof querySchema>, now: D
       select: {
         id: true, fullName: true, mobile: true, flag: true,
         orders: {
+          where: SALES_ONLY,
           select: {
             createdAt: true, orderStatus: true, grandTotalPaise: true,
             statusHistory: { select: { status: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },
-            returnCases: { where: { status: { notIn: ['REJECTED', 'WITHDRAWN'] } }, select: { id: true } },
+            returnCases: { where: REAL_RETURNS, select: { id: true } },
           },
         },
       },

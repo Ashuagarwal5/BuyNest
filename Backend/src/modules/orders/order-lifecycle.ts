@@ -48,6 +48,20 @@ export function statusesThatCanMoveTo(to: OrderStatus): OrderStatus[] {
   );
 }
 
+/**
+ * Locks an order before changing it. A replacement's case lives on the original order, whose row is always locked
+ * first (as the case steps do), so a delivery and a case step on the same goods cannot block each other.
+ */
+export async function lockOrderForChange(tx: TransactionClient, orderId: string): Promise<void> {
+  const link = await tx.order.findUnique({ where: { id: orderId }, select: { replacementCase: { select: { orderId: true } } } });
+  const original = link?.replacementCase?.orderId;
+  if (original) await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${original} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+}
+
+/** Orders customers placed: every sales figure counts these and leaves replacements (Rs 0, nothing sold) out. */
+export const SALES_ONLY = { kind: 'STANDARD' } as const;
+
 /** Cash can only be taken once the goods are with the customer or on their way. */
 export const CASH_COLLECTION_STATUSES: readonly OrderStatus[] = ['OUT_FOR_DELIVERY', 'DELIVERED'];
 
