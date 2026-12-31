@@ -135,6 +135,8 @@ function confirmTitle(operation: Operation): string {
     case 'START': return Strings.record.start;
     case 'DELIVERED': return isFinancial(operation) ? Strings.record.confirmDelivered(amount) : Strings.record.confirmDeliveredNoCash;
     case 'FAILED': return Strings.record.confirmFailed;
+    case 'SWAPPED': return Strings.swap.confirm;
+    case 'COLLECTED': return Strings.swap.confirmOnly;
     case 'PICKED_UP': return isFinancial(operation) ? Strings.record.confirmPickedUpPaid(amount) : Strings.record.confirmPickedUp;
     case 'MISSED': return Strings.record.confirmMissed;
   }

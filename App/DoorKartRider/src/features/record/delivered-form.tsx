@@ -11,16 +11,16 @@ import { Strings } from '@/constants/strings';
 import { ItemsCard } from '@/features/deliveries/items-card';
 import { CodeStep } from '@/features/record/code-step';
 import { ConfirmStep } from '@/features/record/confirm-step';
-import { type CheckedCode, type DeliveredStep, deliveredSteps, isCodeDone, latestVerification, openBoxItems } from '@/features/record/door-model';
-import { cashCollected, type CashChoice, deliveredDraft } from '@/features/record/record-model';
+import { type CheckedCode, type DeliveredStep, deliveredSteps, isCodeDone, isSwap, latestVerification, openBoxItems } from '@/features/record/door-model';
+import { cashCollected, type RecordAction, type SwapFailedReason, type CashChoice, deliveredDraft, swappedDraft } from '@/features/record/record-model';
 import { useToday } from '@/features/today/today-context';
 import { showsCashWarning } from '@/features/today/today-model';
 import type { Delivery, Verification } from '@/types/rider';
 import { formatCurrency } from '@/utils/money';
 
 /**
- * Delivered, in the order things happen at the door: the customer's code, the look at open-box items, the cash, then
- * one last look. The screen shows the first step that is not done, so when something changes meanwhile (the shop
+ * Delivered or Swap completed, in the order things happen at the door: the customer's code, the look at open-box items,
+ * the faulty item of a swap, the cash, then one last look. The screen shows the first step that is not done, so when something changes meanwhile (the shop
  * helped, a refund made the code void), the rider is at the right one again.
  */
 export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSaved: (id: string) => void }) {
@@ -29,6 +29,7 @@ export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSav
   const [checked, setChecked] = useState<CheckedCode | null>(null);
   const [isCodeSkipped, setIsCodeSkipped] = useState(false);
   const [areItemsAccepted, setAreItemsAccepted] = useState(false);
+  const [isOldItemCollected, setIsOldItemCollected] = useState(false);
   const [isCashDone, setIsCashDone] = useState(false);
   const [choice, setChoice] = useState<CashChoice>('full');
   const [typed, setTyped] = useState('');
@@ -38,9 +39,12 @@ export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSav
   const verification = latestVerification(delivery.verification, today.status === 'success' ? today.loadedAt : 0, checked);
   const steps = deliveredSteps({ ...delivery, verification });
   const isDone: Record<DeliveredStep, boolean> = {
-    code: isCodeDone(verification, isCodeSkipped), openBox: areItemsAccepted, cash: isCashDone && cash.ok, confirm: false,
+    code: isCodeDone(verification, isCodeSkipped), openBox: areItemsAccepted, collect: isOldItemCollected, cash: isCashDone && cash.ok, confirm: false,
   };
   const step = steps.find((entry) => !isDone[entry]);
+  const isSwapping = isSwap(delivery);
+  const goTo = (action: RecordAction, reason?: SwapFailedReason) =>
+    router.replace({ pathname: '/record/[action]/[id]', params: { action, id: delivery.id, ...(reason ? { reason } : {}) } });
 
   if (step === 'code' && verification) {
     return (
@@ -56,14 +60,21 @@ export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSav
   if (step === 'openBox') {
     return (
       <>
-        <Notice tone="info">{Strings.door.lookFirst}</Notice>
+        <Notice tone="info">{isSwapping ? Strings.swap.lookFirst : Strings.door.lookFirst}</Notice>
         <ItemsCard title={Strings.door.itemsRow} items={openBoxItems(delivery)} />
         <PrimaryButton title={Strings.door.accept} onPress={() => setAreItemsAccepted(true)} />
-        <PrimaryButton
-          title={Strings.door.refuse}
-          variant="danger"
-          onPress={() => router.replace({ pathname: '/record/[action]/[id]', params: { action: 'refused', id: delivery.id } })}
-        />
+        <PrimaryButton title={Strings.door.refuse} variant="danger" onPress={() => goTo('refused')} />
+      </>
+    );
+  }
+
+  if (step === 'collect' && delivery.replacement) {
+    return (
+      <>
+        <Notice tone="info">{Strings.swap.checkFirst}</Notice>
+        <ItemsCard title={Strings.swap.collect} items={delivery.replacement.collect} />
+        <PrimaryButton title={Strings.swap.haveAll} onPress={() => setIsOldItemCollected(true)} />
+        <PrimaryButton title={Strings.swap.notAll} variant="danger" onPress={() => goTo('failed', 'FAULTY_ITEM_KEPT')} />
       </>
     );
   }
@@ -72,6 +83,7 @@ export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSav
     const left = due - cash.value;
     // Back to the last step with something to choose. A code that was right is not one; going on without one is.
     const back = steps.includes('cash') ? () => setIsCashDone(false)
+      : isSwapping ? () => setIsOldItemCollected(false)
       : steps.includes('openBox') ? () => setAreItemsAccepted(false)
         : verification && verification.state !== 'VERIFIED' ? () => setIsCodeSkipped(false) : undefined;
     return (
@@ -81,10 +93,11 @@ export function DeliveredForm({ delivery, onSaved }: { delivery: Delivery; onSav
         rows={[
           ...(verification ? [{ label: Strings.door.codeRow, value: codeResult(verification) }] : []),
           ...(steps.includes('openBox') ? [{ label: Strings.door.itemsRow, value: Strings.door.itemsAccepted }] : []),
+          ...(isSwapping ? [{ label: Strings.swap.faultyItem, value: Strings.swap.collected }] : []),
         ]}
-        note={due <= 0 ? Strings.delivery.nothingDue : left > 0 ? Strings.record.staysDue(formatCurrency(left)) : undefined}
-        title={cash.value > 0 ? Strings.record.confirmDelivered(formatCurrency(cash.value)) : Strings.record.confirmDeliveredNoCash}
-        draft={deliveredDraft(delivery, cash.value)}
+        note={delivery.replacement ? Strings.swap.nothingToPay : due <= 0 ? Strings.delivery.nothingDue : left > 0 ? Strings.record.staysDue(formatCurrency(left)) : undefined}
+        title={isSwapping ? Strings.swap.confirm : cash.value > 0 ? Strings.record.confirmDelivered(formatCurrency(cash.value)) : Strings.record.confirmDeliveredNoCash}
+        draft={isSwapping ? swappedDraft(delivery) : deliveredDraft(delivery, cash.value)}
         onSaved={onSaved}
         onChange={back}
       />

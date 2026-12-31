@@ -5,7 +5,8 @@ import { pageArgs, pageResult } from '../../../lib/pagination.js';
 import { shopDateRange, shopDayKey, shopDayRange } from '../../../lib/time.js';
 import type { AdminContext } from '../auth/session.js';
 import {
-  assertReplaceable, cancelReplacementOrder, convertToRefund, createReplacementOrder, MAX_REPLACEMENTS, quoteInsteadOfReplacement, replacementCounts, reserveReplacement, stockReady, waitForStock,
+  assertReplaceable, cancelReplacementOrder, convertToRefund, createReplacementOrder, MAX_REPLACEMENTS, quoteInsteadOfReplacement, refuseSwapPickup, replacementCounts, reserveReplacement, stockReady,
+  undoReplacementDelivery, waitForStock,
 } from '../../returns/replacements.service.js';
 import { emitReturnEvents } from '../../notifications/emitters.js';
 import { EVENT_KEYS, type EventKey } from '../../notifications/events.js';
@@ -91,6 +92,7 @@ function audit(tx: TransactionClient, caseId: string, requestId: string, hash: s
 }
 function requireGoodsWithCustomer(row: Case) {
   if (row.status !== 'APPROVED' || row.kind === 'REFUND_ONLY' || !(GOODS_WITH_CUSTOMER as readonly string[]).includes(row.goodsStage)) throw fail('Only an approved return whose goods are still with the customer can be picked up.');
+  refuseSwapPickup(row);
 }
 
 export async function createReturn(input: CreateReturnInput, admin: AdminContext) {
@@ -260,7 +262,9 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
             await tx.returnCaseItem.update({ where: { id: line.id }, data: { receivedQuantity: item.receivedQuantity, sellableQuantity: sellablePacks, componentInspection: line.components.length > 0, conditionNote: item.conditionNote } });
           }
           if (row.kind === 'REPLACEMENT' && row.items.some((line) => input.items.find((item) => item.itemId === line.id)!.receivedQuantity !== line.quantity)) {
-            throw fail('Every item to be replaced must be back. If some are missing, close this case without a replacement and open a new one for what came back.');
+            throw fail(row.replacedAt
+              ? 'This swap was recorded with every listed item collected. Find the missing one, or ask a super admin to undo the swap.'
+              : 'Every item to be replaced must be back. If some are missing, close this case without a replacement and open a new one for what came back.');
           }
           if (receivedUnits === 0) throw fail('Nothing came back. If the pickup did not happen, mark it as missed instead.');
           const changesAmount = input.approvedAmountPaise !== undefined && input.approvedAmountPaise !== amount;
@@ -323,6 +327,8 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
           await tx.returnCase.update({ where: { id }, data: { status: 'REJECTED', rejectedAt: now, customerRejectionReason: input.customerReason } });
           details = { customerReason: input.customerReason };
           keys = [EVENT_KEYS.REPLACEMENT_REJECTED]; break;
+        case 'UNDO_SWAP':
+          details = await undoReplacementDelivery(tx, row, order, input.note, admin); break;
         case 'PAY_REFUND': {
           if (row.status !== 'APPROVED' || row.refundPaidAt || amount === 0) throw fail('Only an approved refund that is still owed can be paid. Never pay twice.');
           const goodsReady = row.kind === 'REFUND_ONLY' || row.goodsStage === 'RECEIVED' || (row.refundTiming === 'AT_PICKUP' && row.goodsStage === 'PICKED_UP');
@@ -342,7 +348,8 @@ export async function actOnReturn(id: string, input: ReturnActionInput, admin: A
           keys = [EVENT_KEYS.REFUND_COMPLETED]; break;
         }
       }
-      const auditId = await audit(tx, id, input.requestId, hash, input.action === 'APPROVE_REPLACEMENT' ? 'APPROVE' : input.action, input.note, admin, details, by);
+      const action = input.action === 'APPROVE_REPLACEMENT' ? 'APPROVE' : input.action === 'UNDO_SWAP' ? 'SWAP_UNDONE' : input.action;
+      const auditId = await audit(tx, id, input.requestId, hash, action, input.note, admin, details, by);
       const after = await tx.returnCase.findUniqueOrThrow({ where: { id }, select: { status: true, kind: true, pickupScheduledFor: true, pickupSlot: true, customerRejectionReason: true } });
       if (keys.length) {
         await emitReturnEvents(tx, order.id, auditId, keys, {

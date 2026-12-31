@@ -5,6 +5,7 @@ import { conflict, notFound, unprocessable } from '../../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
 import { retireVerifications, verificationState } from '../../delivery/delivery-verification.service.js';
 import { assertLocationChecked } from '../../delivery/location-check.js';
+import { refuseSwapPickup, swapPending } from '../../returns/replacements.service.js';
 import type { AdminContext } from '../auth/session.js';
 import { deliveryAttemptKeys, pickupAttemptKeys } from './rider-attempts.js';
 import { cashInHand } from './rider-cash.service.js';
@@ -123,13 +124,14 @@ export async function assignPickupInTx(tx: TransactionClient, caseId: string, in
     if (prior.requestFingerprint !== hash) throw conflict('IDEMPOTENCY_CONFLICT', 'This retry key was already used for a different assignment.');
     return { changed: 0 };
   }
-  const row = await tx.returnCase.findUnique({ where: { id: caseId }, select: { id: true, status: true, kind: true, goodsStage: true, pickupRiderId: true } });
+  const row = await tx.returnCase.findUnique({ where: { id: caseId }, select: { id: true, status: true, kind: true, replacementMode: true, goodsStage: true, pickupRiderId: true } });
   if (!row) throw notFound('RETURN_NOT_FOUND', 'This return/refund case does not exist.');
   const rider = input.riderId ? await activeRider(tx, input.riderId) : null;
   if (row.pickupRiderId === (rider?.id ?? null)) return { changed: 0 };
   if (row.status !== 'APPROVED' || row.kind === 'REFUND_ONLY' || !(OPEN_PICKUP_STAGES as readonly string[]).includes(row.goodsStage)) {
     throw unprocessable('ASSIGNMENT_NOT_ALLOWED', 'Only an approved pickup whose goods are still with the customer can be given to a rider.');
   }
+  if (rider) refuseSwapPickup(row);
   if (row.pickupRiderId && (input.reason ?? '').trim().length < 5) {
     throw unprocessable('REASON_REQUIRED', 'This pickup already has a rider. Give a reason for moving it.');
   }
@@ -184,6 +186,9 @@ const CASH_RISK_FLAGS = new Set(['RISKY_COD', 'BLOCKED']);
  *
  * `verification` says whether the delivery needs the customer's code and where it stands, never the code itself; null
  * when no code applies. `openBox` marks items the customer may look at before accepting them.
+ *
+ * `replacement` is set on a delivery that replaces a faulty item: `collect` lists what to take back in the same visit
+ * (a swap), and is empty when that is already done or not the rider's to do.
  */
 export async function riderToday(riderId: string) {
   const [orders, pickups] = await Promise.all([
@@ -199,6 +204,12 @@ export async function riderToday(riderId: string) {
         customer: { select: { flag: true } },
         items: { select: { productName: true, packLabel: true, quantity: true, openBoxPromised: true }, orderBy: { productName: 'asc' } },
         accountId: true, deliveryCodeRule: true,
+        replacementCase: {
+          select: {
+            replacementMode: true, goodsStage: true, order: { select: { orderNumber: true } },
+            items: { select: { quantity: true, orderItem: { select: { productName: true, packLabel: true } } }, orderBy: { id: 'asc' } },
+          },
+        },
       },
     }),
     prisma.returnCase.findMany({
@@ -219,10 +230,14 @@ export async function riderToday(riderId: string) {
   return {
     // The cash the rider holds right now, from every day so far.
     cashInHandPaise: await cashInHand(prisma, riderId),
-    deliveries: orders.map(({ grandTotalPaise, amountPaidPaise, customer, latitude, longitude, items, accountId: _accountId, deliveryCodeRule: _rule, ...order }) => ({
+    deliveries: orders.map(({ grandTotalPaise, amountPaidPaise, customer, latitude, longitude, items, accountId: _accountId, deliveryCodeRule: _rule, replacementCase, ...order }) => ({
       ...order,
       items: items.map(({ openBoxPromised, ...item }) => ({ ...item, openBox: openBoxPromised === true })),
       verification: verifications.get(order.id) ?? null,
+      replacement: replacementCase && {
+        originalOrderNumber: replacementCase.order.orderNumber,
+        collect: swapPending(replacementCase) ? replacementCase.items.map((item) => ({ ...item.orderItem, quantity: item.quantity })) : [],
+      },
       totalPaise: grandTotalPaise, amountDuePaise: grandTotalPaise - amountPaidPaise,
       latitude: latitude === null ? null : Number(latitude), longitude: longitude === null ? null : Number(longitude),
       cashRisk: CASH_RISK_FLAGS.has(customer.flag),

@@ -67,6 +67,11 @@ export function HistoryScreen() {
 
 const Separator = () => <View style={styles.separator} />;
 
+function eventTitle({ type, oldItemCollected }: HistoryEvent): string {
+  if (oldItemCollected) return type === 'DELIVERED' ? Strings.swap.done : Strings.swap.only;
+  return Strings.history.types[type] ?? Strings.history.otherEvent;
+}
+
 function EventRow({ event }: { event: HistoryEvent }) {
   const theme = useTheme();
   const cash = event.cashPaise === null ? null
@@ -75,7 +80,7 @@ function EventRow({ event }: { event: HistoryEvent }) {
   return (
     <View accessible style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       <View style={styles.rowTitle}>
-        <AppText variant="bodyStrong" style={styles.rowName}>{Strings.history.types[event.type] ?? Strings.history.otherEvent}</AppText>
+        <AppText variant="bodyStrong" style={styles.rowName}>{eventTitle(event)}</AppText>
         <AppText color="textSecondary">{formatTime(event.at)}</AppText>
       </View>
       <AppText>{`${event.customerName}, ${event.area}`}</AppText>

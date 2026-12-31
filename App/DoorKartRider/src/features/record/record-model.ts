@@ -12,7 +12,7 @@ export type Draft = Omit<OperationDraft, 'riderId'>;
 export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 
 /** The route's names for the screens that record something. */
-export const RECORD_ACTIONS = ['delivered', 'failed', 'refused', 'picked-up', 'missed'] as const;
+export const RECORD_ACTIONS = ['delivered', 'swapped', 'collected', 'failed', 'refused', 'picked-up', 'missed'] as const;
 export type RecordAction = (typeof RECORD_ACTIONS)[number];
 
 /** Codes never change, so later versions can send them; today the server gets the text. */
@@ -23,6 +23,18 @@ export const FAILED_REASONS = [
   { code: 'CUSTOMER_REFUSED', text: Strings.reasons.customerRefused },
   { code: 'ANOTHER_DAY', text: Strings.reasons.anotherDay },
   { code: 'OTHER', text: Strings.reasons.other },
+] as const;
+/** For a swap, the customer may also keep the faulty item. */
+export const SWAP_FAILED_REASONS = [{ code: 'FAULTY_ITEM_KEPT', text: Strings.reasons.faultyItemKept }, ...FAILED_REASONS] as const;
+/**
+ * Why only the faulty item changed hands. `openBox`: what the server is told as well when the new item was an open-box
+ * one, so that the shop checks it.
+ */
+export const COLLECTED_REASONS = [
+  { code: 'NEW_ITEM_FAULTY', text: Strings.reasons.newItemFaulty, openBox: 'DAMAGED' },
+  { code: 'NEW_ITEM_NOT_ACCEPTED', text: Strings.reasons.newItemNotAccepted, openBox: 'REFUSED' },
+  { code: 'NEW_ITEM_NOT_WITH_ME', text: Strings.reasons.newItemNotWithMe, openBox: null },
+  { code: 'OTHER', text: Strings.reasons.other, openBox: null },
 ] as const;
 export const MISSED_REASONS = [
   { code: 'CUSTOMER_NOT_HOME', text: Strings.reasons.customerNotHome },
@@ -41,6 +53,8 @@ export const OPEN_BOX_REASONS = [
   { code: 'WRONG_QUANTITY', text: Strings.reasons.wrongQuantity },
   { code: 'REFUSED', text: Strings.reasons.didNotWant },
 ] as const;
+export type SwapFailedReason = (typeof SWAP_FAILED_REASONS)[number]['code'];
+export type CollectedReason = (typeof COLLECTED_REASONS)[number]['code'];
 export type MissedReason = (typeof MISSED_REASONS)[number]['code'];
 export type OpenBoxReason = (typeof OPEN_BOX_REASONS)[number]['code'];
 
@@ -87,6 +101,15 @@ export const deliveredDraft = (delivery: Delivery, cashPaise: number): Draft => 
   ...forDelivery(delivery), action: 'DELIVERED', amountPaise: cashPaise,
   body: { cashCollectedPaise: cashPaise, ...(hasOpenBox(delivery) ? { openBoxAccepted: true as const } : {}) },
 });
+/** Only made after the rider said that every faulty item is in their hands. No cash is part of a swap. */
+export const swappedDraft = (delivery: Delivery): Draft => ({
+  ...forDelivery(delivery), action: 'SWAPPED', body: hasOpenBox(delivery) ? { openBoxAccepted: true } : {}, amountPaise: 0,
+});
+/** The faulty item goes to the shop, the new one was not handed over. */
+export function collectedDraft(delivery: Delivery, reason: string, code: CollectedReason): Draft {
+  const openBox = hasOpenBox(delivery) ? COLLECTED_REASONS.find((entry) => entry.code === code)?.openBox : null;
+  return { ...forDelivery(delivery), action: 'COLLECTED', body: { reason, ...(openBox ? { openBoxReason: openBox } : {}) }, amountPaise: 0 };
+}
 export const failedDraft = (delivery: Delivery, reason: string): Draft => ({ ...forDelivery(delivery), action: 'FAILED', body: { reason }, amountPaise: 0 });
 /** The customer refused open-box items: nothing is delivered, no cash is taken, and the shop checks the goods. */
 export const refusedDraft = (delivery: Delivery, reason: string, code: OpenBoxReason): Draft =>

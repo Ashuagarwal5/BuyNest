@@ -46,8 +46,8 @@ describe('the rider app\'s door', () => {
 
   it('reports its API version at sign-in and in /auth/me', async () => {
     const login = await request(app).post(`${appApi}/auth/login`).send({ email: 'ravi@example.test', password: TEST_PASSWORD });
-    expect(login.body.data.api).toEqual({ version: 4 });
-    expect((await appGet(w.ravi.auth, '/auth/me')).body.data).toMatchObject({ rider: { name: 'Ravi' }, api: { version: 4 } });
+    expect(login.body.data.api).toEqual({ version: 5 });
+    expect((await appGet(w.ravi.auth, '/auth/me')).body.data).toMatchObject({ rider: { name: 'Ravi' }, api: { version: 5 } });
   });
 });
 
@@ -138,9 +138,9 @@ describe('the rider app reads the real answers', () => {
     await prisma.order.update({ where: { id: next.id }, data: { latitude: 26.9389, longitude: 75.7873, pinPincodeMismatch: true, deliveryInstructions: 'Ring twice' } });
 
     const login = await request(app).post(`${appApi}/auth/login`).send({ email: 'ravi@example.test', password: TEST_PASSWORD });
-    expect(parseSignIn(login.body.data)).toMatchObject({ rider: { id: w.ravi.id, name: 'Ravi' }, apiVersion: 4 });
+    expect(parseSignIn(login.body.data)).toMatchObject({ rider: { id: w.ravi.id, name: 'Ravi' }, apiVersion: 5 });
     const read = async (path: string) => (await appGet(w.ravi.auth, path)).body.data as unknown;
-    expect(parseMe(await read('/auth/me'))).toEqual({ rider: { id: w.ravi.id, name: 'Ravi', email: 'ravi@example.test' }, apiVersion: 4 });
+    expect(parseMe(await read('/auth/me'))).toEqual({ rider: { id: w.ravi.id, name: 'Ravi', email: 'ravi@example.test' }, apiVersion: 5 });
 
     const today = parseToday(await read('/today'));
     expect(today.deliveries).toHaveLength(1);

@@ -9,9 +9,10 @@ import { PendingCard } from '@/features/operations/pending-card';
 import { DeliveredForm } from '@/features/record/delivered-form';
 import { PickedUpForm } from '@/features/record/picked-up-form';
 import { ReasonForm } from '@/features/record/reason-form';
-import { hasOpenBox } from '@/features/record/door-model';
+import { hasOpenBox, isSwap } from '@/features/record/door-model';
 import {
-  deliveryActions, failedDraft, FAILED_REASONS, missedDraft, MISSED_REASONS, OPEN_BOX_REASONS, pickupActions, RECORD_ACTIONS, type RecordAction, refusedDraft,
+  COLLECTED_REASONS, collectedDraft, deliveryActions, failedDraft, FAILED_REASONS, missedDraft, MISSED_REASONS, OPEN_BOX_REASONS, pickupActions, RECORD_ACTIONS,
+  type RecordAction, refusedDraft, SWAP_FAILED_REASONS,
 } from '@/features/record/record-model';
 import { RecordResult } from '@/features/record/record-result';
 import { TaskScreen } from '@/features/today/task-screen';
@@ -19,6 +20,8 @@ import type { Delivery, Pickup } from '@/types/rider';
 
 const TITLES: Record<RecordAction, string> = {
   delivered: Strings.record.delivered,
+  swapped: Strings.swap.done,
+  collected: Strings.swap.only,
   failed: Strings.record.failed,
   refused: Strings.door.refused,
   'picked-up': Strings.record.pickedUp,
@@ -27,7 +30,7 @@ const TITLES: Record<RecordAction, string> = {
 
 type Task = { kind: 'delivery'; delivery: Delivery } | { kind: 'pickup'; pickup: Pickup; cashInHandPaise: number };
 
-/** One of the five updates that need more than a tap. Once saved, the same screen shows what became of it. */
+/** One of the updates that need more than a tap. Once saved, the same screen shows what became of it. */
 export function RecordScreen() {
   const params = useLocalSearchParams<{ action: string; id: string; reason?: string }>();
   const { operations } = useOperations();
@@ -41,16 +44,33 @@ export function RecordScreen() {
     if (pending) return <PendingCard operation={pending} />;
     if (task.kind === 'delivery') {
       const { delivery } = task;
-      if (!deliveryActions(delivery).finish) return <Notice tone="warning">{Strings.errors.staleTask}</Notice>;
-      if (action === 'delivered') return <DeliveredForm delivery={delivery} onSaved={save(delivery.orderNumber)} />;
+      const isSwapping = isSwap(delivery);
+      // A swap has its own actions, and only a swap: the list may have changed since the button was tapped.
+      const isWrongKind = action === 'delivered' ? isSwapping : (action === 'swapped' || action === 'collected') && !isSwapping;
+      if (!deliveryActions(delivery).finish || isWrongKind) return <Notice tone="warning">{Strings.errors.staleTask}</Notice>;
+      if (action === 'delivered' || action === 'swapped') {
+        return <DeliveredForm delivery={delivery} onSaved={save(delivery.orderNumber, isSwapping ? Strings.swap.bringOld : undefined)} />;
+      }
+      if (action === 'collected') {
+        return (
+          <ReasonForm
+            customerName={delivery.customerName}
+            reasons={COLLECTED_REASONS}
+            warning={Strings.swap.onlyWarning}
+            title={Strings.swap.confirmOnly}
+            makeDraft={(reason, code) => collectedDraft(delivery, reason, code)}
+            onSaved={save(delivery.orderNumber, Strings.swap.bringBoth)}
+          />
+        );
+      }
       if (action === 'refused') {
         if (!hasOpenBox(delivery)) return <Notice tone="warning">{Strings.errors.staleTask}</Notice>;
         return (
           <ReasonForm
             customerName={delivery.customerName}
             reasons={OPEN_BOX_REASONS}
-            warning={Strings.door.refusedWarning}
-            title={Strings.door.confirmRefused}
+            warning={isSwapping ? Strings.swap.failedWarning : delivery.replacement ? Strings.door.bringBack : Strings.door.refusedWarning}
+            title={delivery.replacement ? Strings.swap.confirmRefused : Strings.door.confirmRefused}
             makeDraft={(reason, code) => refusedDraft(delivery, reason, code)}
             onSaved={save(delivery.orderNumber, Strings.door.bringBack)}
           />
@@ -59,7 +79,9 @@ export function RecordScreen() {
       return (
         <ReasonForm
           customerName={delivery.customerName}
-          reasons={FAILED_REASONS}
+          reasons={isSwapping ? SWAP_FAILED_REASONS : FAILED_REASONS}
+          initial={isSwapping ? SWAP_FAILED_REASONS.find((reason) => reason.code === params.reason)?.code : undefined}
+          warning={isSwapping ? Strings.swap.failedWarning : undefined}
           title={Strings.record.confirmFailed}
           makeDraft={(reason) => failedDraft(delivery, reason)}
           onSaved={save(delivery.orderNumber)}
@@ -89,12 +111,12 @@ export function RecordScreen() {
       ) : (
         <TaskScreen<Task>
           find={(today) => {
-            if (action === 'delivered' || action === 'failed' || action === 'refused') {
-              const delivery = today.deliveries.find((entry) => entry.id === params.id);
-              return delivery && { kind: 'delivery', delivery };
+            if (action === 'picked-up' || action === 'missed') {
+              const pickup = today.pickups.find((entry) => entry.id === params.id);
+              return pickup && { kind: 'pickup', pickup, cashInHandPaise: today.cashInHandPaise };
             }
-            const pickup = action && today.pickups.find((entry) => entry.id === params.id);
-            return pickup ? { kind: 'pickup', pickup, cashInHandPaise: today.cashInHandPaise } : undefined;
+            const delivery = action && today.deliveries.find((entry) => entry.id === params.id);
+            return delivery ? { kind: 'delivery', delivery } : undefined;
           }}>
           {form}
         </TaskScreen>

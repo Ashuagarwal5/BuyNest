@@ -32,7 +32,7 @@ export function fetchHistory({ token, signal }: Read, { page, day }: { page: num
   return apiRequest(`/rider/history?${query.toString()}`, { token, signal, parse: parseHistory });
 }
 
-/** One of the five actions, exactly as its saved record says (features/operations/operation-model.ts). */
+/** One of the rider's actions, exactly as its saved record says (features/operations/operation-model.ts). */
 export const sendAction = (token: string, { path, body }: { path: string; body: Record<string, unknown> }) =>
   apiRequest(path, { method: 'POST', body, token, parse: parseActionAnswer });
 

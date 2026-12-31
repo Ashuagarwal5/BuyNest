@@ -10,6 +10,7 @@ import { prisma, type TransactionClient } from '../../lib/prisma.js';
 import { decryptSecret, derivedKey, encryptSecret } from '../../lib/secrets.js';
 import type { AdminContext } from '../admin/auth/session.js';
 import { emitDeliveryCodeSent } from '../notifications/emitters.js';
+import { lockOrderForChange } from '../orders/order-lifecycle.js';
 import { recordSecurityEvent } from '../security/audit.service.js';
 import { sendMail } from '../settings/mailer.js';
 import { deliveryCodeMode, readSettings } from '../settings/settings.service.js';
@@ -147,7 +148,7 @@ async function closeStale(tx: TransactionClient, orderId: string, tripKey: strin
 export type VerificationGuard = (tx: TransactionClient, order: VerifiableOrder) => Promise<void> | void;
 
 async function openForVerification(tx: TransactionClient, orderId: string, guard: VerificationGuard) {
-  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+  await lockOrderForChange(tx, orderId);
   const order = await tx.order.findUnique({ where: { id: orderId }, select: orderSelect });
   if (!order) throw notFound('ORDER_NOT_FOUND', 'This order does not exist.');
   await guard(tx, order);

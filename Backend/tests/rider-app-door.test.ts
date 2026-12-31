@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type AppliedTasks, withApplied } from '../../App/DoorKartRider/src/features/operations/applied-tasks.js';
-import { newOperation, parseOperation, requestOf } from '../../App/DoorKartRider/src/features/operations/operation-model.js';
+import { canDismiss, newOperation, parseOperation, reportOf, requestOf, taskTypeOf } from '../../App/DoorKartRider/src/features/operations/operation-model.js';
 import {
-  codeDigits, deliveredSteps, doorNotes, isCodeDone, latestVerification, resendWait,
+  codeDigits, deliveredSteps, doorNotes, isCodeDone, isSwap, latestVerification, resendWait,
 } from '../../App/DoorKartRider/src/features/record/door-model.js';
 import {
-  deliveredDraft, type Draft, OPEN_BOX_REASONS, reasonText, refusedDraft, startDraft,
+  COLLECTED_REASONS, collectedDraft, deliveredDraft, type Draft, OPEN_BOX_REASONS, reasonText, refusedDraft, startDraft, swappedDraft,
 } from '../../App/DoorKartRider/src/features/record/record-model.js';
 import { parseActionAnswer, parseCodeAnswer, parseToday } from '../../App/DoorKartRider/src/services/api/rider-parse.js';
 import type { Delivery, TaskItem, Verification } from '../../App/DoorKartRider/src/types/rider.js';
@@ -27,7 +27,7 @@ const item = (openBox: boolean): TaskItem => ({ productName: 'Notebook', packLab
 
 describe('the steps at the door', () => {
   it('asks only for what the order needs, and for the cash last', () => {
-    const steps = (code: Verification | null, openBox: boolean, amountDuePaise: number) => deliveredSteps({ verification: code, items: [item(false), item(openBox)], amountDuePaise });
+    const steps = (code: Verification | null, openBox: boolean, amountDuePaise: number) => deliveredSteps({ verification: code, items: [item(false), item(openBox)], amountDuePaise, replacement: null });
     expect(steps(null, false, 0)).toEqual(['confirm']);
     expect(steps(null, false, 100)).toEqual(['cash', 'confirm']);
     expect(steps(verification(), true, 100)).toEqual(['code', 'openBox', 'cash', 'confirm']);
@@ -62,13 +62,26 @@ describe('the steps at the door', () => {
   });
 
   it('tells the rider beforehand, only for a delivery on its way', () => {
-    const notes = (extra: Partial<Delivery>) => doorNotes({ orderStatus: 'OUT_FOR_DELIVERY', items: [], verification: null, ...extra });
+    const notes = (extra: Partial<Delivery>) => doorNotes({ orderStatus: 'OUT_FOR_DELIVERY', items: [], verification: null, replacement: null, ...extra });
     expect(notes({})).toEqual([]);
     expect(notes({ verification: verification(), items: [item(true)] })).toEqual(['Ask for the customer’s delivery code.', expect.stringMatching(/look at the open-box items/)]);
     expect(notes({ verification: verification({ rule: 'OPTIONAL' }) })[0]).toMatch(/if you can/);
     expect(notes({ verification: verification({ canSend: false }) })[0]).toMatch(/Call the shop/);
     expect(notes({ verification: verification({ state: 'VERIFIED' }) })).toEqual(['The delivery is verified.']);
     expect(notes({ orderStatus: 'PACKED', items: [item(true)] })).toEqual([]);
+  });
+
+  it('for a swap also asks for the faulty item, after the look at the new one', () => {
+    const swap = { originalOrderNumber: 'DK-0', collect: [item(false)] };
+    const nothingLeft = { ...swap, collect: [] };
+    const steps = (replacement: Delivery['replacement']) => deliveredSteps({ verification: verification(), items: [item(true)], amountDuePaise: 0, replacement });
+    expect(steps(swap)).toEqual(['code', 'openBox', 'collect', 'confirm']);
+    // Collected earlier, or a pickup-first replacement: an ordinary delivery.
+    expect(steps(nothingLeft)).toEqual(['code', 'openBox', 'confirm']);
+    expect([isSwap({ replacement: swap }), isSwap({ replacement: nothingLeft }), isSwap({ replacement: null })]).toEqual([true, false, false]);
+    const notes = (replacement: Delivery['replacement']) => doorNotes({ orderStatus: 'OUT_FOR_DELIVERY', items: [item(true)], verification: null, replacement });
+    expect(notes(swap)).toEqual([expect.stringMatching(/look at the new item/), expect.stringMatching(/Collect the faulty item/)]);
+    expect(notes(nothingLeft)).toHaveLength(1);
   });
 });
 
@@ -92,13 +105,28 @@ describe('what the phone saves', () => {
   });
 
   it('reads both back after the app was closed, and refuses what it does not understand', () => {
-    for (const draft of [deliveredDraft(delivery, 500), refusedDraft(delivery, 'Damaged', 'DAMAGED')]) {
+    for (const draft of [deliveredDraft(delivery, 500), refusedDraft(delivery, 'Damaged', 'DAMAGED'), swappedDraft(delivery), collectedDraft(delivery, 'Faulty too', 'NEW_ITEM_FAULTY')]) {
       const operation = saved(draft);
       expect(parseOperation(JSON.parse(JSON.stringify(operation)))).toEqual(operation);
     }
     const operation = saved(deliveredDraft(delivery, 500));
     expect(parseOperation({ ...operation, body: { ...operation.body, openBoxAccepted: 'yes' } })).toBeNull();
     expect(parseOperation({ ...operation, body: { ...operation.body, openBoxReason: 1 } })).toBeNull();
+  });
+
+  it('keeps both ends of a swap without cash, so there is nothing to send to the shop', () => {
+    const swap = saved(swappedDraft(delivery));
+    expect(requestOf(swap)).toEqual({ path: '/rider/orders/o1/swapped', body: { requestId: swap.id, attemptKey: 'a1.k', openBoxAccepted: true } });
+    expect(swappedDraft({ ...delivery, items: [item(false)] }).body).toEqual({});
+    const half = saved(collectedDraft(delivery, 'Faulty too', 'NEW_ITEM_FAULTY'));
+    expect(requestOf(half)).toMatchObject({ path: '/rider/orders/o1/collected', body: { reason: 'Faulty too', openBoxReason: 'DAMAGED' } });
+    // The new item was never at the door, or is not an open-box one: nothing for the shop to check.
+    expect(collectedDraft(delivery, 'Left at the shop', 'NEW_ITEM_NOT_WITH_ME').body).toEqual({ reason: 'Left at the shop' });
+    expect(collectedDraft({ ...delivery, items: [item(false)] }, 'Faulty too', 'NEW_ITEM_FAULTY').body).toEqual({ reason: 'Faulty too' });
+    for (const operation of [swap, half]) {
+      expect([taskTypeOf(operation.action), reportOf(operation), canDismiss({ ...operation, state: 'REFUSED' })]).toEqual(['ORDER', null, true]);
+    }
+    expect(COLLECTED_REASONS.flatMap((reason) => reason.openBox ?? []).every((code) => code in OpenBoxReason)).toBe(true);
   });
 });
 

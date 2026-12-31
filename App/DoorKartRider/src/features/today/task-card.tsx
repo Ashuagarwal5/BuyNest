@@ -8,6 +8,7 @@ import { Strings } from '@/constants/strings';
 import { Radius, Shadows, Spacing, type ThemeColor } from '@/constants/theme';
 import type { Operation } from '@/features/operations/operation-model';
 import { hidesMoney, pendingText } from '@/features/operations/pending-text';
+import { isSwap } from '@/features/record/door-model';
 import { isOverdue, pickupDay, showsCashWarning, showsPinWarning } from '@/features/today/today-model';
 import { useTheme } from '@/hooks/use-theme';
 import type { Delivery, Pickup, TaskPlace } from '@/types/rider';
@@ -28,6 +29,7 @@ function placeMarks(place: TaskPlace): Mark[] {
 export function DeliveryCard({ delivery, pending, onPress }: { delivery: Delivery; pending?: Operation; onPress: () => void }) {
   const isMoneyHidden = hidesMoney(pending);
   const marks = [
+    ...(delivery.replacement ? [{ label: isSwap(delivery) ? Strings.swap.label : Strings.swap.replacement, color: 'accentStrong' as const }] : []),
     ...(showsCashWarning(delivery) && !isMoneyHidden ? [{ label: Strings.today.cashRisk, color: 'danger' as const }] : []),
     ...placeMarks(delivery),
   ];
@@ -37,7 +39,7 @@ export function DeliveryCard({ delivery, pending, onPress }: { delivery: Deliver
       {isMoneyHidden ? null : delivery.amountDuePaise > 0 ? (
         <AppText variant="heading" color="primary">{Strings.today.collect(formatCurrency(delivery.amountDuePaise))}</AppText>
       ) : (
-        <AppText variant="bodyStrong" color="success">{Strings.today.paid}</AppText>
+        <AppText variant="bodyStrong" color="success">{delivery.replacement ? Strings.swap.nothingToPay : Strings.today.paid}</AppText>
       )}
     </TaskCard>
   );

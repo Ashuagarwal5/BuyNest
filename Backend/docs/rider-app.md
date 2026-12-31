@@ -24,7 +24,7 @@ Where the key is kept:
 
 | Action | Where its key lives |
 |---|---|
-| Start, Delivered, Couldn't deliver | `OrderStatusHistory.requestId` (`rider:<uuid>`) and `requestFingerprint` on the status-history row the action writes (Phase 1 migration). Delivered with cash also keeps its payment key `rider-delivered:<uuid>`. |
+| Start, Delivered, Couldn't deliver, Swap completed, Only faulty item collected | `OrderStatusHistory.requestId` (`rider:<uuid>`) and `requestFingerprint` on the status-history row the action writes (Phase 1 migration). Delivered with cash also keeps its payment key `rider-delivered:<uuid>`. |
 | Picked up, Couldn't pick up | The return-case event of the step, unique per (case, request key), with its fingerprint (as before). |
 
 The fingerprint is a SHA-256 of what the action asked for: the action, the order, the rider and the body (cash
@@ -111,7 +111,7 @@ action keeps it, and only among the signed-in rider's own actions:
     settledAt, settledByName } | null }
 ```
 
-- **`action`** is START, DELIVERED, FAILED, PICKED_UP or MISSED.
+- **`action`** is START, DELIVERED, FAILED, SWAPPED, COLLECTED, PICKED_UP or MISSED.
 - **`taskType`** is ORDER or RETURN.
 - **`operationRef`** is the short code the app shows to the rider and the shop.
 - **Never by matching history:** the same task and amount can occur on another trip. So the lookup does not depend
@@ -190,6 +190,8 @@ no row it counts. So:
   - `cashPaise`: cash this rider took or handed back for that task in the period.
   - `reason`: only the rider's own words for their failed or missed tasks.
   - `recordedBy` is YOU or SHOP.
+  - `oldItemCollected` is true when a faulty item was collected in the same visit (a swap): with DELIVERED the swap was
+    completed, with DELIVERY_FAILED only the faulty item changed hands.
 - **Never included:** phone numbers, addresses, staff or other riders' names, why a task was moved, staff notes or
   customer flags.
 - **Display only:** recovery uses the lookup above, never this.
@@ -230,13 +232,35 @@ no row it counts. So:
   delivery and its cash itself.
 - Tested in `tests/rider-app-door.test.ts`.
 
+## Swapping a faulty item
+
+- **`replacement`** on a `/today` delivery is `{ originalOrderNumber, collect }` when the order replaces a faulty item, and
+  `null` otherwise. `collect` lists the faulty items to take back in the same visit; it is empty when there is nothing to
+  take back (collected on an earlier visit, or brought to the shop).
+- **`POST /orders/:id/swapped`** `{ requestId, attemptKey, openBoxAccepted? }`: the faulty item was collected and the new one
+  handed over. The delivery code and the open-box check apply as for Delivered.
+- **`POST /orders/:id/collected`** `{ requestId, attemptKey, reason, openBoxReason? }`: only the faulty item was collected.
+  The order counts as not delivered and goes out again later; then `collect` is empty and Delivered is used.
+- **Nothing changed hands:** Couldn't deliver, as always. The faulty item stays with the customer.
+- **Plain Delivered** is refused with `SWAP_REQUIRED` while there is something to collect, and both new actions with
+  `RETURN_CONFLICT` when there is not.
+- **No cash:** a replacement is ₹0, so neither action has a cash field and neither can be sent with `/reports`.
+- **The attempt key** also changes when the replacement case changes, for example when the customer brought the item in.
+- **A mistake** is undone by a super admin in the panel until the shop has checked the faulty item. The order is then out
+  for delivery again; the phone's old request answers REPLAYED and never does it a second time.
+- **In the app,** Swap completed goes: code, open-box check, faulty item, confirm. The new item is looked at first, so
+  that nothing has changed hands if the customer refuses it.
+- Tested in `tests/platform-phase-e-swap.test.ts` and `tests/rider-app-door.test.ts`.
+
 ## API version
 
-- **Where:** `POST /auth/login` and `GET /auth/me` return `api: { version: 4 }`.
+- **Where:** `POST /auth/login` and `GET /auth/me` return `api: { version: 5 }`.
 - **Version 2 means:** request and attempt keys, exact replays, `TASK_CHANGED`, `/history` and `/operations`.
 - **Version 3 adds:** `/reports`, and `report` and `settlement` in `/operations`.
 - **Version 4 adds:** the delivery code and the open-box check. The app still records on a version 3 server: that one
   never asks for either.
+- **Version 5 adds:** the swap (`replacement`, `/swapped`, `/collected`, `oldItemCollected`). The app still records on an
+  older server, which never sends `replacement`.
 - **The app sends no action** to a server below the version it needs; it shows read-only lists and points the rider
   to My day.
 - **Why the check matters:** an older server would refuse the new fields anyway, because its request schemas are

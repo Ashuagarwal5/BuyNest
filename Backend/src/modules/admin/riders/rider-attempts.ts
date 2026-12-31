@@ -8,7 +8,8 @@ import type { prisma, TransactionClient } from '../../../lib/prisma.js';
  * whose key no longer matches (TASK_CHANGED), so a late or repeated request can never land on a newer attempt.
  *
  * A key is built from the task's rider and from how many rows the task has in tables that are only ever added to:
- *   - delivery: status history, payments, rider assignments of the order;
+ *   - delivery: status history, payments, rider assignments of the order; for a replacement also its case's events,
+ *               because the faulty item to collect at the door is on the case;
  *   - pickup:   return-case events and rider assignments of the case, and payments of its order (the refund at the
  *               door depends on what the customer paid).
  * Every change that matters adds at least one of those rows (a status change, a reopened delivery, a payment, a
@@ -43,11 +44,22 @@ export async function deliveryAttemptKeys(client: Client, orders: Array<{ id: st
   const statuses = await client.orderStatusHistory.groupBy({ by: ['orderId'], where: { orderId: { in: ids } }, _count: { _all: true } });
   const payments = await client.orderPayment.groupBy({ by: ['orderId'], where: { orderId: { in: ids } }, _count: { _all: true } });
   const assignments = await client.riderAssignment.groupBy({ by: ['orderId'], where: { orderId: { in: ids } }, _count: { _all: true } });
-  const [statusCount, paymentCount, assignmentCount] = [countMap(statuses, 'orderId'), countMap(payments, 'orderId'), countMap(assignments, 'orderId')];
-  return new Map(orders.map((order) => [
-    order.id,
-    attemptKey(['delivery', order.id, order.riderId, statusCount.get(order.id) ?? 0, paymentCount.get(order.id) ?? 0, assignmentCount.get(order.id) ?? 0]),
-  ]));
+  const replacements = await client.order.findMany({ where: { id: { in: ids }, replacementCaseId: { not: null } }, select: { id: true, replacementCaseId: true } });
+  const caseOf = new Map(replacements.map((order) => [order.id, order.replacementCaseId!]));
+  const events = caseOf.size
+    ? await client.returnCaseEvent.groupBy({ by: ['caseId'], where: { caseId: { in: [...caseOf.values()] } }, _count: { _all: true } })
+    : [];
+  const [statusCount, paymentCount, assignmentCount, eventCount] = [countMap(statuses, 'orderId'), countMap(payments, 'orderId'), countMap(assignments, 'orderId'), countMap(events, 'caseId')];
+  return new Map(orders.map((order) => {
+    const caseId = caseOf.get(order.id);
+    return [
+      order.id,
+      attemptKey([
+        'delivery', order.id, order.riderId, statusCount.get(order.id) ?? 0, paymentCount.get(order.id) ?? 0, assignmentCount.get(order.id) ?? 0,
+        ...(caseId ? [caseId, eventCount.get(caseId) ?? 0] : []),
+      ]),
+    ];
+  }));
 }
 
 /** Attempt keys of several pickups at once (by return case id). */

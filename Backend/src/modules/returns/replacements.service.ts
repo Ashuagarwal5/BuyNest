@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
-import type { OrderStatus, ReturnCustomerReason } from '../../generated/prisma/client.js';
+import type { OrderStatus, ReturnCustomerReason, ReturnGoodsStage } from '../../generated/prisma/client.js';
 import { conflict, forbidden, unprocessable } from '../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../lib/prisma.js';
 import { shopDateRange } from '../../lib/time.js';
 import type { AdminContext } from '../admin/auth/session.js';
 import { physicalLines } from '../catalog/product-offers.js';
-import { addStatusHistory, releaseReservations } from '../orders/order-lifecycle.js';
+import { addStatusHistory, releaseReservations, reverseSale } from '../orders/order-lifecycle.js';
 import { generateTrackingToken, hashTrackingToken, issueOrderNumber } from '../orders/order-number.js';
 import { recordSecurityEvent } from '../security/audit.service.js';
-import { retireVerifications } from '../delivery/delivery-verification.service.js';
+import { codeRuleForNewTrip, retireVerifications } from '../delivery/delivery-verification.service.js';
+import { emitReturnEvents } from '../notifications/emitters.js';
+import { EVENT_KEYS } from '../notifications/events.js';
 import {
-  completeCaseIfDone, deliveryRefunded, fail, fingerprint, moneySummary, purchasedLines, quoteChainRefund, recordReturnEvent, staffActor,
+  CLOSED_WITHOUT_RETURN, completeCaseIfDone, deliveryRefunded, fail, fingerprint, GOODS_WITH_CUSTOMER, hasOpenCase, moneySummary, purchasedLines, quoteChainRefund,
+  recordReturnEvent, staffActor,
   type CaseRow, type OrderRow, type PurchasedLine,
 } from './return-cases.js';
 
@@ -22,6 +25,10 @@ import {
  *
  * Every function that changes something is called with the original order locked (lockOrder, or lockOrderForChange in
  * order-lifecycle.ts), then locks the replacement order: always in that order, so two actions cannot block each other.
+ *
+ * The faulty item is collected either first (PICKUP_FIRST) or in the same visit (SWAP). A swap is one status change of
+ * the replacement order that also moves the case: DELIVERED with the old item collected, or DELIVERY_FAILED with only
+ * the old item collected. After that second one, or if the customer brought the item in, a plain delivery is left.
  *
  * Stock: a replacement only ever holds real, free stock, unlike a sale, which may go below zero on backorder. Without
  * it the order is `awaitingStock`: it holds nothing, so it cannot be packed, and cancelling it releases nothing.
@@ -223,11 +230,30 @@ export async function convertToRefund(tx: TransactionClient, row: CaseRow, order
   return quote;
 }
 
-type StatusGuard = { kind: string; awaitingStock: boolean; replacementCase: { replacementMode: string | null; receivedAt: Date | null } | null };
+type SwapCase = { kind?: string; replacementMode: string | null; goodsStage: ReturnGoodsStage };
+type StatusGuard = { kind: string; awaitingStock: boolean; replacementCase: (SwapCase & { receivedAt: Date | null }) | null };
 
-/** Why a replacement cannot go to `to` yet, or null. A replacement is only ever cancelled through its case. */
-export function replacementBlock(order: StatusGuard, to: OrderStatus) {
+/** Whether the faulty item is still to be collected in the same visit that brings the replacement. */
+export const swapPending = (row: SwapCase | null) =>
+  row?.replacementMode === 'SWAP' && (row.kind ?? 'REPLACEMENT') === 'REPLACEMENT' && (GOODS_WITH_CUSTOMER as readonly string[]).includes(row.goodsStage);
+
+/** A swap collects the faulty item with the delivery, so its case has no pickup of its own. */
+export function refuseSwapPickup(row: SwapCase) {
+  if (swapPending(row)) throw fail('This is a swap: the faulty item is collected when the replacement is handed over, so it needs no pickup of its own.');
+}
+
+/**
+ * Why a replacement cannot go to `to` yet, or null. A replacement is only ever cancelled through its case.
+ * `oldItemCollected`: the faulty item was collected in this same visit.
+ */
+export function replacementBlock(order: StatusGuard, to: OrderStatus, oldItemCollected = false) {
+  if (oldItemCollected && !(order.kind === 'REPLACEMENT' && swapPending(order.replacementCase))) {
+    return conflict('RETURN_CONFLICT', 'There is no faulty item to collect with this order. Refresh to see where it stands.');
+  }
   if (order.kind !== 'REPLACEMENT') return null;
+  if (to === 'DELIVERED' && !oldItemCollected && swapPending(order.replacementCase)) {
+    return conflict('SWAP_REQUIRED', 'This is a swap. Collect the faulty item, hand over the new one, and record it as "Swap completed".');
+  }
   if (to === 'CANCELLED') {
     return conflict('INVALID_ORDER_TRANSITION', 'This is a replacement. To stop it, open the original order and reject the replacement or agree a refund.');
   }
@@ -239,16 +265,93 @@ export function replacementBlock(order: StatusGuard, to: OrderStatus) {
   return null;
 }
 
-/** The replacement was handed over: written on its case, which closes once the faulty item is checked too. */
-export async function recordReplacementDelivered(tx: TransactionClient, replacement: { id: string; orderNumber: string; replacementCaseId: string }, historyId: string, admin: AdminContext) {
-  const requestId = `delivered:${historyId}`;
-  const hash = fingerprint({ action: 'REPLACEMENT_DELIVERED', orderId: replacement.id });
-  await tx.returnCase.update({ where: { id: replacement.replacementCaseId }, data: { replacedAt: new Date() } });
+type DoorReplacement = { id: string; orderNumber: string; replacementCaseId: string };
+/** The case's own entry for a status change of the replacement order (the row that also keeps the rider's request key). */
+export const doorEventId = (historyId: string) => `delivered:${historyId}`;
+
+/**
+ * The replacement was handed over: written on its case, which closes once the faulty item is checked too. With
+ * `collectedBy` the faulty item was collected in the same visit (a swap); it is now on its way to the shop.
+ */
+export async function recordReplacementDelivered(tx: TransactionClient, replacement: DoorReplacement, historyId: string, admin: AdminContext, collectedBy: string | null = null) {
+  const now = new Date();
+  const requestId = doorEventId(historyId);
+  const action = collectedBy === null ? 'REPLACEMENT_DELIVERED' : 'SWAP_COMPLETED';
+  const hash = fingerprint({ action, orderId: replacement.id });
+  await tx.returnCase.update({
+    where: { id: replacement.replacementCaseId },
+    data: { replacedAt: now, ...(collectedBy === null ? {} : { goodsStage: 'PICKED_UP', pickedUpAt: now, pickedUpByName: collectedBy }) },
+  });
   await recordReturnEvent(tx, {
-    caseId: replacement.replacementCaseId, requestId, hash, action: 'REPLACEMENT_DELIVERED', note: `Replacement ${replacement.orderNumber} delivered.`,
-    actor: staffActor(admin), details: { orderNumber: replacement.orderNumber },
+    caseId: replacement.replacementCaseId, requestId, hash, action,
+    note: collectedBy === null ? `Replacement ${replacement.orderNumber} delivered.` : `Faulty item collected and replacement ${replacement.orderNumber} handed over.`,
+    actor: staffActor(admin), details: { orderNumber: replacement.orderNumber }, performedByName: collectedBy,
   });
   await completeCaseIfDone(tx, replacement.replacementCaseId, { requestId, hash }, staffActor(admin));
+}
+
+/** Only the faulty item changed hands: it goes to the shop, and the replacement still has to be delivered. */
+export async function recordOldItemCollected(tx: TransactionClient, replacement: DoorReplacement, historyId: string, admin: AdminContext, collectedBy: string) {
+  const row = await tx.returnCase.update({
+    where: { id: replacement.replacementCaseId }, data: { goodsStage: 'PICKED_UP', pickedUpAt: new Date(), pickedUpByName: collectedBy }, select: { orderId: true, status: true },
+  });
+  const eventId = await recordReturnEvent(tx, {
+    caseId: replacement.replacementCaseId, requestId: doorEventId(historyId), hash: fingerprint({ action: 'OLD_ITEM_COLLECTED', orderId: replacement.id }), action: 'OLD_ITEM_COLLECTED',
+    note: `Faulty item collected. Replacement ${replacement.orderNumber} was not handed over.`, actor: staffActor(admin), details: { orderNumber: replacement.orderNumber }, performedByName: collectedBy,
+  });
+  await emitReturnEvents(tx, row.orderId, eventId, [EVENT_KEYS.RETURN_PICKED_UP], {
+    caseId: replacement.replacementCaseId, status: row.status, amountPaise: null, reference: null, kind: 'REPLACEMENT',
+  });
+}
+
+/**
+ * Corrects something recorded at the door by mistake, for a super admin. What is undone is the last thing recorded:
+ *  - a swap, until the shop has checked the faulty item: the item is with the customer again, the replacement is out;
+ *  - a plain delivery of a replacement (its case may have closed with it): the replacement is out for delivery again;
+ *  - "faulty item collected": the item is with the customer again. The replacement order stays where it is.
+ * The replacement can then be recorded properly, or marked as not delivered. Its stock is held again. The
+ * customer gets no message about a correction.
+ */
+export async function undoReplacementDelivery(tx: TransactionClient, row: CaseRow, order: OrderRow, reason: string, admin: AdminContext) {
+  if (admin.role !== 'SUPER_ADMIN') throw forbidden('Only a super admin can undo what was recorded at the door.');
+  const replacement = row.kind === 'REPLACEMENT' && ['APPROVED', 'COMPLETED'].includes(row.status) ? await lockReplacement(tx, row.id) : null;
+  if (!replacement) throw fail('There is no replacement delivery to undo on this case.');
+  const delivered = replacement.orderStatus === 'DELIVERED';
+  const handedOver = row.events.filter((event) => ['SWAP_COMPLETED', 'REPLACEMENT_DELIVERED'].includes(event.action)).at(-1)?.action;
+  // Only a swap visit collects the item of a swap case, so without a delivery that visit is what there is to undo.
+  const undone = delivered ? (handedOver ?? 'REPLACEMENT_DELIVERED') : 'OLD_ITEM_COLLECTED';
+  const undoneItem = undone !== 'REPLACEMENT_DELIVERED';
+  if (undoneItem && row.receivedAt) throw fail('The faulty item was already checked at the shop, so this can no longer be undone.');
+  if (!delivered && !(row.replacementMode === 'SWAP' && row.goodsStage === 'PICKED_UP')) throw fail('There is no replacement delivery to undo on this case.');
+
+  if (delivered) {
+    // The replacement itself was returned or replaced since, or another case is open: that rests on this delivery.
+    const later = await tx.returnCase.count({ where: { id: { not: row.id }, status: { notIn: [...CLOSED_WITHOUT_RETURN] }, items: { some: { orderItem: { orderId: replacement.id } } } } });
+    if (later > 0 || (row.status === 'COMPLETED' && await hasOpenCase(tx, order.id))) {
+      throw fail('Another return was recorded after this delivery, so it can no longer be undone.');
+    }
+    await tx.order.update({
+      where: { id: replacement.id },
+      data: {
+        orderStatus: 'OUT_FOR_DELIVERY', deliveredAt: null, returnWindowStartsAt: null,
+        deliveryCodeRule: await codeRuleForNewTrip(tx), deliveryVerifiedBy: null, openBoxOutcome: null, openBoxReason: null,
+      },
+    });
+    await reverseSale(tx, replacement.id, replacement.items, `Delivery undone by ${admin.name}: ${reason}`.slice(0, 500), admin.id);
+    await addStatusHistory(tx, replacement.id, 'OUT_FOR_DELIVERY', 'Correction: this was not delivered yet', admin.id);
+  }
+  await tx.returnCase.update({
+    where: { id: row.id },
+    data: {
+      replacedAt: null, ...(row.status === 'COMPLETED' ? { status: 'APPROVED', completedAt: null } : {}),
+      ...(undoneItem ? { goodsStage: 'WAITING', pickedUpAt: null, pickedUpByName: null } : {}),
+    },
+  });
+  await recordSecurityEvent(tx, {
+    action: 'REPLACEMENT_SWAP_UNDONE', actor: admin, target: { id: replacement.id, name: replacement.orderNumber },
+    details: { undone, reason: reason.slice(0, 200) },
+  });
+  return { orderNumber: replacement.orderNumber, undone };
 }
 
 /** For replacements waiting for stock: whether everything they need is free now. */

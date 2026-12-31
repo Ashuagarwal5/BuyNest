@@ -34,8 +34,10 @@ export const returnActionBody = z.discriminatedUnion('action', [
   z.strictObject({ ...common, ...doneBy, action: z.literal('PICK_UP'), payoutReference: receipt.optional() }),
   z.strictObject({ ...common, action: z.literal('RECEIVE'), approvedAmountPaise: money.optional(), items: z.array(z.strictObject({ itemId: id, receivedQuantity: z.number().int().min(0).max(10000), sellableQuantity: z.number().int().min(0).max(10000), conditionNote: note, components: z.array(z.strictObject({ componentId: id, sellableQuantity: z.number().int().min(0).max(2147483647), conditionNote: note })).min(1).max(30).optional() })).min(1).max(100) }),
   z.strictObject({ ...common, action: z.literal('RESTOCK'), itemId: id }),
-  // Replacements. Swapping both items in one visit is added with the rider's swap step.
-  z.strictObject({ ...common, action: z.literal('APPROVE_REPLACEMENT'), mode: z.enum(['PICKUP_FIRST']) }),
+  // Replacements. SWAP: both items change hands in one visit. PICKUP_FIRST: the faulty one is collected and checked first.
+  z.strictObject({ ...common, action: z.literal('APPROVE_REPLACEMENT'), mode: z.enum(['SWAP', 'PICKUP_FIRST']) }),
+  // Corrects a swap, delivery or collection recorded by mistake. Super admin only; the note is the reason.
+  z.strictObject({ ...common, action: z.literal('UNDO_SWAP'), note: z.string().trim().min(5, 'Give a reason of at least 5 characters.').max(300) }),
   z.strictObject({ ...common, action: z.literal('RESERVE_STOCK') }),
   z.strictObject({ ...common, action: z.literal('WAIT_FOR_STOCK') }),
   z.strictObject({ ...common, action: z.literal('OFFER_REFUND') }),

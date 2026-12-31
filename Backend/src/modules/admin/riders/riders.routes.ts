@@ -15,10 +15,10 @@ import { dailyCash, riderDetail, riderHistory, riderOwnHistory } from './rider-r
 import {
   appCodeBody, appDeliveredBody, appFailedBody, appMissedBody, appPickedUpBody, appStartBody, appVerifyBody, correctionBody, dayQuery, handoverBody, ledgerQuery,
   operationParams, periodQuery, riderCodeBody, riderDeliveredBody, riderFailedBody, riderHistoryQuery, riderMissedBody, riderPickedUpBody, riderStartBody, riderVerifyBody,
-  reportBody, reportParams, settleBody, settlementsQuery,
+  collectedBody, swappedBody, reportBody, reportParams, settleBody, settlementsQuery,
 } from './riders.schemas.js';
 import { listRiders, riderToday } from './riders.service.js';
-import { checkCode, codeState, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, sendCode, startDelivery } from './rider-actions.service.js';
+import { checkCode, codeState, markCollected, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, markSwapped, sendCode, startDelivery } from './rider-actions.service.js';
 import { lookupOperation, reportOperation } from './rider-operations.service.js';
 import { listSettlements, settlementMatches, settleReport } from './rider-settlements.service.js';
 
@@ -151,6 +151,16 @@ export function createRiderSelfRouter({ requireKeys }: { requireKeys: boolean })
   router.post('/orders/:id/failed', async (req, res) => {
     const { id } = idParamsSchema.parse(req.params);
     sendAction(res, await markDeliveryFailed(id, bodies.failed.parse(req.body), getAdmin(res)));
+  });
+  /** A swap: the faulty item came along and the replacement was handed over. */
+  router.post('/orders/:id/swapped', async (req, res) => {
+    const { id } = idParamsSchema.parse(req.params);
+    sendAction(res, await markSwapped(id, swappedBody.parse(req.body), getAdmin(res)));
+  });
+  /** A swap that stopped halfway: the faulty item came along, the replacement was not handed over. */
+  router.post('/orders/:id/collected', async (req, res) => {
+    const { id } = idParamsSchema.parse(req.params);
+    sendAction(res, await markCollected(id, collectedBody.parse(req.body), getAdmin(res)));
   });
   router.post('/pickups/:id/picked-up', async (req, res) => {
     const { id } = idParamsSchema.parse(req.params);

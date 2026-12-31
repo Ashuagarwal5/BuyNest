@@ -22,10 +22,11 @@ import { createRiderSelfRouter } from '../admin/riders/riders.routes.js';
  *
  * `api.version` tells the app what this server supports. Version 2 means request and attempt keys, exact replays,
  * TASK_CHANGED, /history and /operations; version 3 adds /reports and the shop's settlements; version 4 the
- * delivery code (/orders/:id/code and /verify) and the open-box check. The app sends no action to a server below the version it needs (an older
+ * delivery code (/orders/:id/code and /verify) and the open-box check; version 5 swaps at the door (/orders/:id/swapped
+ * and /collected). The app sends no action to a server below the version it needs (an older
  * server refuses the new fields anyway, because its request schemas are strict), and shows My day instead.
  */
-export const RIDER_API_VERSION = 4;
+export const RIDER_API_VERSION = 5;
 const api = { version: RIDER_API_VERSION };
 
 const TOKEN = /^Bearer\s+([A-Za-z0-9_-]{20,200})$/;

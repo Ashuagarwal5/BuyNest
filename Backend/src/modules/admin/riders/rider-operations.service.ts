@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { conflict, notFound } from '../../../lib/errors.js';
 import { prisma, type TransactionClient } from '../../../lib/prisma.js';
+import { doorEventId } from '../../returns/replacements.service.js';
 import type { AdminContext } from '../auth/session.js';
 import { statusRequestId } from './rider-request-keys.js';
 
@@ -20,6 +21,8 @@ type Client = TransactionClient | typeof prisma;
 
 export const caseRef = (id: string) => `RT-${id.slice(-6).toUpperCase()}`;
 const ACTION_OF_STATUS = { OUT_FOR_DELIVERY: 'START', DELIVERED: 'DELIVERED', DELIVERY_FAILED: 'FAILED' } as const;
+/** A status change that was a swap also wrote its case entry. */
+const ACTION_OF_SWAP: Record<string, 'SWAPPED' | 'COLLECTED'> = { SWAP_COMPLETED: 'SWAPPED', OLD_ITEM_COLLECTED: 'COLLECTED' };
 const ACTION_OF_STEP: Record<string, 'PICKED_UP' | 'MISSED'> = { PICK_UP: 'PICKED_UP', PICKUP_FAILED: 'MISSED' };
 
 /** The short code the rider app shows for an operation: the key's first 8 hex characters, as "3F2A-91C0". */
@@ -29,7 +32,7 @@ export function operationRef(requestId: string) {
 }
 
 type Applied = {
-  action: 'START' | 'DELIVERED' | 'FAILED' | 'PICKED_UP' | 'MISSED';
+  action: 'START' | 'DELIVERED' | 'FAILED' | 'SWAPPED' | 'COLLECTED' | 'PICKED_UP' | 'MISSED';
   taskType: 'ORDER' | 'RETURN';
   taskId: string;
   reference: string;
@@ -39,10 +42,14 @@ type Applied = {
 export async function findApplied(client: Client, riderId: string, requestId: string): Promise<Applied | null> {
   const history = await client.orderStatusHistory.findUnique({
     where: { requestId: statusRequestId(requestId) },
-    select: { status: true, createdAt: true, adminUserId: true, order: { select: { id: true, orderNumber: true } } },
+    select: { id: true, status: true, createdAt: true, adminUserId: true, order: { select: { id: true, orderNumber: true, replacementCaseId: true } } },
   });
   if (history) {
-    const action = ACTION_OF_STATUS[history.status as keyof typeof ACTION_OF_STATUS];
+    const { replacementCaseId } = history.order;
+    const swap = replacementCaseId
+      ? await client.returnCaseEvent.findUnique({ where: { caseId_requestId: { caseId: replacementCaseId, requestId: doorEventId(history.id) } }, select: { action: true } })
+      : null;
+    const action = (swap && ACTION_OF_SWAP[swap.action]) ?? ACTION_OF_STATUS[history.status as keyof typeof ACTION_OF_STATUS];
     return history.adminUserId === riderId && action
       ? { action, taskType: 'ORDER', taskId: history.order.id, reference: history.order.orderNumber, appliedAt: history.createdAt }
       : null;

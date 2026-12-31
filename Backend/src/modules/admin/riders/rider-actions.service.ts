@@ -32,7 +32,7 @@ import { refuseReported, statusRequestId } from './rider-request-keys.js';
  */
 
 export type ActionOutcome = { result: 'APPLIED' | 'REPLAYED'; appliedAt: Date };
-type RiderOrderAction = 'START' | 'DELIVERED' | 'FAILED';
+type RiderOrderAction = 'START' | 'DELIVERED' | 'FAILED' | 'SWAPPED' | 'COLLECTED';
 type Keys = { requestId?: string | undefined; attemptKey?: string | undefined };
 
 const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
@@ -250,6 +250,37 @@ export async function markDeliveryFailed(orderId: string, input: { reason: strin
   });
   return orderAnswer(orderId, rider, outcome);
 }
+
+/** The two ways a swap visit ends with the faulty item in the rider's hands. No money moves in either. */
+async function finishSwap(
+  orderId: string, action: 'SWAPPED' | 'COLLECTED', rider: AdminContext, keys: { requestId: string; attemptKey: string }, note: string | null,
+  door: { openBoxAccepted?: true | undefined; openBoxReason?: OpenBoxReason | undefined },
+) {
+  const request = requestKey(keys.requestId, action, orderId, rider.id, {
+    ...(note === null ? {} : { reason: note }), ...(door.openBoxAccepted ? { openBoxAccepted: true } : {}), ...(door.openBoxReason ? { openBoxReason: door.openBoxReason } : {}),
+  })!;
+  const outcome: ActionOutcome = { result: 'APPLIED', appliedAt: new Date() };
+  await prisma.$transaction(async (tx) => {
+    const { order, replayedAt } = await openOrderAction(tx, orderId, rider, request);
+    if (replayedAt) return Object.assign(outcome, { result: 'REPLAYED', appliedAt: replayedAt });
+    await checkDeliveryAttempt(tx, order, keys.attemptKey);
+    if (order.orderStatus !== 'OUT_FOR_DELIVERY') {
+      throw conflict('INVALID_ORDER_TRANSITION', 'Start the delivery first: this order is not out for delivery.', { from: order.orderStatus });
+    }
+    await changeOrderStatusInTx(tx, order.id, action === 'SWAPPED' ? 'DELIVERED' : 'DELIVERY_FAILED', note, rider, storedKey(request), { ...door, oldItemCollected: true });
+    outcome.appliedAt = await appliedAtOf(tx, request);
+    return outcome;
+  });
+  return orderAnswer(orderId, rider, outcome);
+}
+
+/** Swap completed: the faulty item collected and the replacement handed over, saved together or not at all. */
+export const markSwapped = (orderId: string, input: { requestId: string; attemptKey: string; openBoxAccepted?: true | undefined }, rider: AdminContext) =>
+  finishSwap(orderId, 'SWAPPED', rider, input, null, { openBoxAccepted: input.openBoxAccepted });
+
+/** Only the faulty item was collected, with the reason. It goes to the shop; the replacement can go out again. */
+export const markCollected = (orderId: string, input: { requestId: string; attemptKey: string; reason: string; openBoxReason?: OpenBoxReason | undefined }, rider: AdminContext) =>
+  finishSwap(orderId, 'COLLECTED', rider, input, input.reason, { openBoxReason: input.openBoxReason });
 
 /**
  * A return step on the rider's own pickup, recorded as done by the rider, now. Validated like the shop's. The answer

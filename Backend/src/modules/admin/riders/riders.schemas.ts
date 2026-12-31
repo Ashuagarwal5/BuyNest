@@ -64,6 +64,12 @@ export const riderMissedBody = z.strictObject({ requestId, reason: riderReason, 
 export const appStartBody = z.strictObject({ requestId, attemptKey });
 export const appDeliveredBody = z.strictObject({ requestId, attemptKey, cashCollectedPaise, openBoxAccepted });
 export const appFailedBody = z.strictObject({ requestId, attemptKey, reason: riderReason, openBoxReason });
+/**
+ * A swap: the faulty item collected and the replacement handed over, or only the faulty item collected. New with the
+ * app's API version 5, so both keys are required everywhere.
+ */
+export const swappedBody = z.strictObject({ requestId, attemptKey, openBoxAccepted });
+export const collectedBody = z.strictObject({ requestId, attemptKey, reason: riderReason, openBoxReason });
 // Sending and checking a code moves no money and is safe to repeat, so these carry no request key.
 export const appCodeBody = z.strictObject({ attemptKey });
 export const appVerifyBody = z.strictObject({ attemptKey, code: deliveryCode });

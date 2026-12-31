@@ -9,7 +9,7 @@ import { Spacing } from '@/constants/theme';
 import { pendingFor } from '@/features/operations/operation-model';
 import { useOperations } from '@/features/operations/operations-context';
 import { PendingCard } from '@/features/operations/pending-card';
-import { hasOpenBox } from '@/features/record/door-model';
+import { hasOpenBox, isSwap } from '@/features/record/door-model';
 import { deliveryActions, pickupActions, type RecordAction, startDraft } from '@/features/record/record-model';
 import { SubmitButton } from '@/features/record/submit-button';
 import type { Delivery, Pickup } from '@/types/rider';
@@ -50,7 +50,12 @@ export function TaskActions({ delivery, pickup }: TaskActionsProps) {
   if (!finish) return <Notice tone="info">{Strings.record.preparing}</Notice>;
   return (
     <View style={styles.stack}>
-      <PrimaryButton title={Strings.record.delivered} onPress={() => open('delivered')} />
+      {isSwap(delivery) ? (
+        <>
+          <PrimaryButton title={Strings.swap.done} onPress={() => open('swapped')} />
+          <PrimaryButton title={Strings.swap.only} variant="secondary" onPress={() => open('collected')} />
+        </>
+      ) : <PrimaryButton title={Strings.record.delivered} onPress={() => open('delivered')} />}
       <PrimaryButton title={Strings.record.failed} variant="danger" onPress={() => open('failed')} />
       {hasOpenBox(delivery) ? <PrimaryButton title={Strings.door.refused} variant="danger" onPress={() => open('refused')} /> : null}
     </View>

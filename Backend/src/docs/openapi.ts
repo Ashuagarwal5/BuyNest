@@ -61,6 +61,7 @@ import {
   appVerifyBody,
   assignBody,
   bulkAssignBody,
+  collectedBody,
   correctionBody,
   dayQuery,
   handoverBody,
@@ -69,6 +70,7 @@ import {
   reportBody,
   riderHistoryQuery,
   settleBody,
+  swappedBody,
   settlementsQuery,
 } from '../modules/admin/riders/riders.schemas.js';
 import { paginationQuery } from '../lib/pagination.js';
@@ -741,6 +743,7 @@ const schemas: Record<string, Json> = {
       cashPaise: { type: ['integer', 'null'], description: 'Cash this rider took (delivered) or handed back (picked up) for this task in the period.' },
       reason: { type: ['string', 'null'], description: 'The rider\'s own reason for a failed delivery or a missed pickup.' },
       recordedBy: { type: 'string', enum: ['YOU', 'SHOP'] },
+      oldItemCollected: { type: 'boolean', description: 'The faulty item was collected in the same visit: a completed swap with DELIVERED, only that with DELIVERY_FAILED.' },
     },
   },
   AdminOrder: {
@@ -751,6 +754,12 @@ const schemas: Record<string, Json> = {
         allowedNextStatuses: { type: 'array', items: { type: 'string', enum: ORDER_STATUSES }, description: 'The status changes the server will accept right now.' },
         canCollectPayment: { type: 'boolean' },
         openBox: { type: 'boolean', description: 'The order has open-box items, so marking it delivered needs `openBoxAccepted`. Also on order list rows.' },
+        kind: { type: 'string', enum: ['STANDARD', 'REPLACEMENT'] },
+        awaitingStock: { type: 'boolean', description: 'A replacement that holds no stock yet, so it cannot be packed.' },
+        replacement: {
+          type: ['object', 'null'], additionalProperties: true,
+          description: 'For a replacement: its case (`caseId`, `status`, `mode`, `faultReason`), the `originalOrder`, why it cannot be packed yet (`blockedBy`), and whether the faulty item is still to be collected with the delivery (`swapPending`, `collect`). List rows carry `replacementFor` and `swapPending` instead.',
+        },
         handover: {
           type: 'object',
           description: 'The check at the door: the code rule in force, where the code stands (never the code), how the delivery was verified, the open-box result, refused goods to check with `goodsToCheck`, earlier codes and phone verifications, and whether the viewer may verify by phone.',
@@ -1473,11 +1482,12 @@ const paths: Record<string, Record<string, Json>> = {
   '/admin/orders/{id}/status': {
     patch: operation({
       tag: 'Admin: Orders', summary: 'Move an order to the next status', security: 'admin', parameters: [idParam('Order', ORDER_ID)],
-      description: 'PLACED → CONFIRMED → PACKED → OUT_FOR_DELIVERY → DELIVERED (or DELIVERY_FAILED); CANCELLED is possible before delivery. Cancelling releases reserved stock; delivering finalizes the stock deduction. Payment status is separate.',
+      description: 'PLACED → CONFIRMED → PACKED → OUT_FOR_DELIVERY → DELIVERED (or DELIVERY_FAILED); CANCELLED is possible before delivery. Cancelling releases reserved stock; delivering finalizes the stock deduction. Payment status is separate. A replacement that is swapped at the door needs `oldItemCollected: true` with DELIVERED (`SWAP_REQUIRED` otherwise); with DELIVERY_FAILED it says that only the faulty item was collected.',
       body: jsonBody('PATCH /admin/orders/{id}/status', changeOrderStatusBodySchema, {
         confirm: { summary: 'Confirm the order', value: { status: 'CONFIRMED' } },
         failed: { summary: 'Delivery failed, with a note', value: { status: 'DELIVERY_FAILED', note: 'Customer not reachable on the phone' } },
         openBox: { summary: 'Delivered, open-box items accepted', value: { status: 'DELIVERED', openBoxAccepted: true } },
+        swap: { summary: 'Swap completed: faulty item collected, replacement handed over', value: { status: 'DELIVERED', oldItemCollected: true } },
         refused: { summary: 'Open-box items refused', value: { status: 'DELIVERY_FAILED', note: 'The box was crushed', openBoxReason: 'DAMAGED' } },
       }),
       data: ref('AdminOrder'), example: { ...exampleAdminOrderDetail, orderStatus: 'CONFIRMED', allowedNextStatuses: ['PACKED', 'CANCELLED'] },
@@ -1860,7 +1870,7 @@ const paths: Record<string, Record<string, Json>> = {
       description: [
         'One endpoint for every step, chosen by `action`: APPROVE, REJECT, SCHEDULE_PICKUP, PICKUP_FAILED, PICK_UP, RECEIVE, RESTOCK, PAY_REFUND and more. A note is always required; doorstep steps may say who did them and when (`performedByName`, `performedAt`).',
         'A refund paid at the door is recorded with PICK_UP and its receipt number; otherwise PAY_REFUND after inspection. Cash handed back by a rider comes out of the cash that rider holds.',
-        'Replacements: APPROVE_REPLACEMENT creates the Rs 0 replacement order and holds real stock, or lets it wait; RESERVE_STOCK (`AWAITING_STOCK` while there is not enough) and WAIT_FOR_STOCK change that; OFFER_REFUND tells the customer the amount; CONVERT_TO_REFUND (agreed by phone) cancels the replacement order and turns the same case into a return with a refund; CLOSE_WITHOUT_REPLACEMENT is for an item that turned out fine at the shop.',
+        'Replacements: APPROVE_REPLACEMENT creates the Rs 0 replacement order (`mode` SWAP: both items change hands in one visit; PICKUP_FIRST: the faulty one is collected and checked first) and holds real stock, or lets it wait; RESERVE_STOCK (`AWAITING_STOCK` while there is not enough) and WAIT_FOR_STOCK change that; OFFER_REFUND tells the customer the amount; CONVERT_TO_REFUND (agreed by phone) cancels the replacement order and turns the same case into a return with a refund; CLOSE_WITHOUT_REPLACEMENT is for an item that turned out fine at the shop. UNDO_SWAP (super admin, with a reason) corrects a swap, delivery or collection recorded by mistake; a swap only until the faulty item is checked at the shop.',
         'Retrying with the same `requestId` and details returns the first result; a receipt number cannot be reused.',
       ].join('\n\n'),
       body: jsonBody('POST /admin/returns/{id}/actions', returnActionBody, {
@@ -1868,6 +1878,8 @@ const paths: Record<string, Record<string, Json>> = {
         schedule: { summary: 'Schedule the pickup with a rider', value: { requestId: REQUEST_ID, note: 'Customer free after 4 pm', action: 'SCHEDULE_PICKUP', pickupDate: '2026-11-05', pickupSlot: '4-6 pm', riderId: RIDER_ID } },
         pickUp: { summary: 'Picked up, refund paid at the door', value: { requestId: REQUEST_ID, note: 'Box opened, all parts there', action: 'PICK_UP', payoutReference: 'DOOR-41' } },
         payRefund: { summary: 'Refund paid later by UPI', value: { requestId: REQUEST_ID, note: 'Paid after inspection', action: 'PAY_REFUND', payoutReference: 'UPI-REF-8822', method: 'UPI' } },
+        swap: { summary: 'Replace: swap both items in one visit', value: { requestId: REQUEST_ID, note: 'Seen on video', action: 'APPROVE_REPLACEMENT', mode: 'SWAP' } },
+        undoSwap: { summary: 'Undo a swap recorded by mistake', value: { requestId: REQUEST_ID, note: 'Tapped for the wrong customer', action: 'UNDO_SWAP' } },
         replace: { summary: 'Replace: collect the faulty item first', value: { requestId: REQUEST_ID, note: 'Seen on video', action: 'APPROVE_REPLACEMENT', mode: 'PICKUP_FIRST' } },
         refundInstead: { summary: 'The customer agreed to a refund by phone', value: { requestId: REQUEST_ID, note: 'No stock for two weeks', action: 'CONVERT_TO_REFUND', amountPaise: 10500 } },
         reject: { summary: 'Reject, with a reason for the customer', value: { requestId: REQUEST_ID, note: 'Seal broken, used. Checked photos on WhatsApp.', action: 'REJECT', customerReason: 'The item was used, so it cannot be returned.' } },
@@ -1996,9 +2008,9 @@ const paths: Record<string, Record<string, Json>> = {
   '/rider/today': {
     get: operation({
       tag: 'Rider app', summary: 'My open deliveries and pickups, and the cash I hold', security: 'rider',
-      description: 'Only the signed-in rider\'s own work. Each delivery says how much cash to collect (`amountDuePaise`, 0 when prepaid); each pickup how much cash to hand back at the door (`refundAtDoorPaise`). Every task carries its `attemptKey`: send it back with an action on that task. Deliveries (and the `order` of each pickup) carry the customer\'s `deliveryInstructions` and map pin (`latitude`, `longitude`, both null without one; customer-given), for a Navigate button. `pinPincodeMismatch` is true when the pincode read from that pin differs from the typed one: show "The pin may be wrong. Call the customer before you go." (the pin\'s own pincode is never sent). `cashRisk` is yes or no only (the shop flagged the customer); show "collect the cash before handing over the goods" only when money is due. `verification` says whether the delivery needs the customer\'s code (null: no), and `openBox` marks items the customer may look at before accepting them.',
+      description: 'Only the signed-in rider\'s own work. Each delivery says how much cash to collect (`amountDuePaise`, 0 when prepaid); each pickup how much cash to hand back at the door (`refundAtDoorPaise`). Every task carries its `attemptKey`: send it back with an action on that task. Deliveries (and the `order` of each pickup) carry the customer\'s `deliveryInstructions` and map pin (`latitude`, `longitude`, both null without one; customer-given), for a Navigate button. `pinPincodeMismatch` is true when the pincode read from that pin differs from the typed one: show "The pin may be wrong. Call the customer before you go." (the pin\'s own pincode is never sent). `cashRisk` is yes or no only (the shop flagged the customer); show "collect the cash before handing over the goods" only when money is due. `verification` says whether the delivery needs the customer\'s code (null: no), and `openBox` marks items the customer may look at before accepting them. `replacement` is set when the delivery replaces a faulty item (nothing to pay); its `collect` lists what to take back in the same visit (a swap), and is empty when there is nothing to take back.',
       data: { type: 'object', additionalProperties: true },
-      example: { cashInHandPaise: 23000, deliveries: [{ id: ORDER_ID, orderNumber: ORDER_NUMBER, orderStatus: 'OUT_FOR_DELIVERY', customerName: 'Asha Verma', customerPhone: '9876543210', ...exampleDeliveryAddress, totalPaise: 23000, amountDuePaise: 23000, deliveryInstructions: 'Ring twice, blue gate', latitude: 18.516726, longitude: 73.856255, pinPincodeMismatch: false, cashRisk: false, attemptKey: ATTEMPT_KEY, verification: null, items: [{ productName: 'Classmate Notebook A4 (180 pages)', packLabel: null, quantity: 2, openBox: false }] }], pickups: [] },
+      example: { cashInHandPaise: 23000, deliveries: [{ id: ORDER_ID, orderNumber: ORDER_NUMBER, orderStatus: 'OUT_FOR_DELIVERY', customerName: 'Asha Verma', customerPhone: '9876543210', ...exampleDeliveryAddress, totalPaise: 23000, amountDuePaise: 23000, deliveryInstructions: 'Ring twice, blue gate', latitude: 18.516726, longitude: 73.856255, pinPincodeMismatch: false, cashRisk: false, attemptKey: ATTEMPT_KEY, verification: null, replacement: null, items: [{ productName: 'Classmate Notebook A4 (180 pages)', packLabel: null, quantity: 2, openBox: false }] }], pickups: [] },
       errors: [401, 403],
     }),
   },
@@ -2016,7 +2028,7 @@ const paths: Record<string, Record<string, Json>> = {
       example: {
         from: '2026-11-04', to: '2026-11-04',
         cash: { openingPaise: 0, collectedPaise: 23000, refundsPaidPaise: 0, handedOverPaise: 0, correctionsPaise: 0, closingPaise: 23000 },
-        events: { items: [{ type: 'DELIVERED', at: NOW, orderNumber: ORDER_NUMBER, returnReference: null, customerName: 'Asha Verma', area: 'Shastri Nagar', cashPaise: 23000, reason: null, recordedBy: 'YOU' }], pagination: { page: 1, limit: 25, total: 1, totalPages: 1 } },
+        events: { items: [{ type: 'DELIVERED', at: NOW, orderNumber: ORDER_NUMBER, returnReference: null, customerName: 'Asha Verma', area: 'Shastri Nagar', cashPaise: 23000, reason: null, recordedBy: 'YOU', oldItemCollected: false }], pagination: { page: 1, limit: 25, total: 1, totalPages: 1 } },
       },
       errors: [400, 401, 403],
     }),
@@ -2082,7 +2094,7 @@ const paths: Record<string, Record<string, Json>> = {
   '/rider/orders/{id}/delivered': {
     post: operation({
       tag: 'Rider app', summary: 'Delivered, with the cash I collected', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
-      description: 'The delivery and the cash are saved together or not at all. `cashCollectedPaise` is required (0 when nothing was taken, e.g. prepaid); less than the amount due is allowed (the rest stays due), more is refused. The cash then counts as mine until I hand it in. The same `requestId` again answers REPLAYED and never records cash twice; with other content it is refused (`IDEMPOTENCY_CONFLICT`). An `attemptKey` from an earlier trip, assignment or payment state is refused with `TASK_CHANGED`. While the shop requires delivery codes, an unverified delivery is refused with `VERIFICATION_REQUIRED`; with open-box items, `openBoxAccepted: true` is needed (`OPEN_BOX_CHECK_REQUIRED`).',
+      description: 'The delivery and the cash are saved together or not at all. `cashCollectedPaise` is required (0 when nothing was taken, e.g. prepaid); less than the amount due is allowed (the rest stays due), more is refused. The cash then counts as mine until I hand it in. The same `requestId` again answers REPLAYED and never records cash twice; with other content it is refused (`IDEMPOTENCY_CONFLICT`). An `attemptKey` from an earlier trip, assignment or payment state is refused with `TASK_CHANGED`. While the shop requires delivery codes, an unverified delivery is refused with `VERIFICATION_REQUIRED`; with open-box items, `openBoxAccepted: true` is needed (`OPEN_BOX_CHECK_REQUIRED`). A swap is refused with `SWAP_REQUIRED`: use `/swapped`.',
       body: jsonBody('POST /rider/orders/{id}/delivered', appDeliveredBody, {
         cash: { summary: 'Collected the full amount', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, cashCollectedPaise: 23000 } },
         prepaid: { summary: 'Prepaid: collected nothing', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, cashCollectedPaise: 0 } },
@@ -2102,6 +2114,29 @@ const paths: Record<string, Record<string, Json>> = {
       }),
       data: ref('RiderActionResult'), example: { result: 'APPLIED', appliedAt: NOW, order: { ...exampleRiderOrderResult, orderStatus: 'DELIVERY_FAILED', paymentStatus: 'PENDING', amountPaidPaise: 0, amountDuePaise: 23000 }, attemptKey: ATTEMPT_KEY, cashInHandPaise: 0 },
       errors: [400, 401, 403, [404, 'ORDER_NOT_FOUND', 'This order is not on your list.'], [409, 'TASK_CHANGED', 'This delivery has changed since you last loaded it. Refresh to see where it stands.'], [409, 'INVALID_ORDER_TRANSITION', 'Money was taken on this delivery, so it cannot be marked failed. Refund it to the customer first or, if it was recorded by mistake, reverse it.']],
+    }),
+  },
+  '/rider/orders/{id}/swapped': {
+    post: operation({
+      tag: 'Rider app', summary: 'Swap completed: faulty item collected, replacement handed over', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
+      description: 'For a delivery whose `replacement.collect` lists items. Both changes are saved together or not at all: the order becomes DELIVERED, and the faulty item is on its way to the shop. Only when every listed item is there; otherwise record the delivery as failed. The delivery code and the open-box check apply as for `/delivered`, and so do the request and attempt keys. No money moves. Refused with `RETURN_CONFLICT` when there is nothing to collect.',
+      body: jsonBody('POST /rider/orders/{id}/swapped', swappedBody, {
+        valid: { summary: 'Both items changed hands', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY } },
+        openBox: { summary: 'Open-box replacement accepted', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, openBoxAccepted: true } },
+      }),
+      data: ref('RiderActionResult'), example: { result: 'APPLIED', appliedAt: NOW, order: { ...exampleRiderOrderResult, grandTotalPaise: 0, amountPaidPaise: 0 }, attemptKey: ATTEMPT_KEY, cashInHandPaise: 0 },
+      errors: [400, 401, 403, [404, 'ORDER_NOT_FOUND', 'This order is not on your list.'], [409, 'TASK_CHANGED', 'This delivery has changed since you last loaded it. Refresh to see where it stands.'], [409, 'RETURN_CONFLICT', 'There is no faulty item to collect with this order. Refresh to see where it stands.']],
+    }),
+  },
+  '/rider/orders/{id}/collected': {
+    post: operation({
+      tag: 'Rider app', summary: 'Collected the faulty item, but the replacement was not handed over', security: 'rider', parameters: [idParam('Order', ORDER_ID)],
+      description: 'The order becomes DELIVERY_FAILED with the reason, and the faulty item goes to the shop. The replacement can go out again, then as a plain delivery. `openBoxReason` as for `/failed`: the customer refused the new item.',
+      body: jsonBody('POST /rider/orders/{id}/collected', collectedBody, {
+        valid: { summary: 'The new item is faulty too', value: { requestId: REQUEST_ID, attemptKey: ATTEMPT_KEY, reason: 'The new one does not switch on either' } },
+      }),
+      data: ref('RiderActionResult'), example: { result: 'APPLIED', appliedAt: NOW, order: { ...exampleRiderOrderResult, orderStatus: 'DELIVERY_FAILED', grandTotalPaise: 0, amountPaidPaise: 0 }, attemptKey: ATTEMPT_KEY, cashInHandPaise: 0 },
+      errors: [400, 401, 403, [404, 'ORDER_NOT_FOUND', 'This order is not on your list.'], [409, 'TASK_CHANGED', 'This delivery has changed since you last loaded it. Refresh to see where it stands.'], [409, 'RETURN_CONFLICT', 'There is no faulty item to collect with this order. Refresh to see where it stands.']],
     }),
   },
   '/rider/pickups/{id}/picked-up': {

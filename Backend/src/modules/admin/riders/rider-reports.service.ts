@@ -3,6 +3,7 @@ import { notFound } from '../../../lib/errors.js';
 import { pageResult } from '../../../lib/pagination.js';
 import { prisma } from '../../../lib/prisma.js';
 import { shopDateRange, shopDayKey } from '../../../lib/time.js';
+import { doorEventId } from '../../returns/replacements.service.js';
 import { cashInHand } from './rider-cash.service.js';
 import { openWorkOf } from './riders.service.js';
 
@@ -122,6 +123,8 @@ export type RiderHistoryEvent = {
   /** The rider's own words for a failed delivery or a missed pickup; never a staff note. */
   reason: string | null;
   recordedBy: 'YOU' | 'SHOP';
+  /** The faulty item was collected in the same visit: with DELIVERED a completed swap, with DELIVERY_FAILED only that. */
+  oldItemCollected: boolean;
 };
 
 /**
@@ -136,14 +139,15 @@ export async function riderOwnHistory(riderId: string, query: { from?: string | 
   const range = dayRange(from, query.to ?? from);
   const when = within(range);
   const orderFields = { select: { id: true, orderNumber: true, customerName: true, area: true } } as const;
+  const deliveryFields = { select: { ...orderFields.select, replacementCaseId: true } } as const;
   const [delivered, failed, pickupSteps, moves, entries, opening] = await Promise.all([
     prisma.orderStatusHistory.findMany({
       where: { status: 'DELIVERED', createdAt: when, order: { riderId } },
-      select: { createdAt: true, adminUserId: true, order: orderFields },
+      select: { id: true, createdAt: true, adminUserId: true, order: deliveryFields },
     }),
     prisma.orderStatusHistory.findMany({
       where: { status: 'DELIVERY_FAILED', createdAt: when, OR: [{ adminUserId: riderId }, { order: { riderId } }] },
-      select: { createdAt: true, adminUserId: true, note: true, order: orderFields },
+      select: { id: true, createdAt: true, adminUserId: true, note: true, order: deliveryFields },
     }),
     prisma.returnCaseEvent.findMany({
       where: { action: { in: ['PICK_UP', 'PICKUP_FAILED'] }, createdAt: when, OR: [{ adminId: riderId }, { case: { pickupRiderId: riderId } }] },
@@ -156,6 +160,14 @@ export async function riderOwnHistory(riderId: string, query: { from?: string | 
     prisma.riderCashEntry.findMany({ where: { riderId, happenedAt: when }, select: { type: true, amountPaise: true, orderId: true, returnCaseId: true } }),
     range.start ? prisma.riderCashEntry.aggregate({ where: { riderId, happenedAt: { lt: range.start } }, _sum: { amountPaise: true } }) : Promise.resolve({ _sum: { amountPaise: 0 } }),
   ]);
+  const visits = [...delivered, ...failed].filter((row) => row.order.replacementCaseId !== null);
+  const swaps = visits.length
+    ? await prisma.returnCaseEvent.findMany({
+        where: { caseId: { in: visits.map((row) => row.order.replacementCaseId!) }, requestId: { in: visits.map((row) => doorEventId(row.id)) }, action: { in: ['SWAP_COMPLETED', 'OLD_ITEM_COLLECTED'] } },
+        select: { requestId: true },
+      })
+    : [];
+  const swapped = new Set(swaps.map((row) => row.requestId));
   const cashFor = (type: RiderCashEntryType, match: (entry: (typeof entries)[number]) => boolean) => {
     const total = entries.filter((entry) => entry.type === type && match(entry)).reduce((sum, entry) => sum + entry.amountPaise, 0);
     return total === 0 ? null : Math.abs(total);
@@ -167,23 +179,23 @@ export async function riderOwnHistory(riderId: string, query: { from?: string | 
   const events: RiderHistoryEvent[] = [
     ...delivered.map((row) => ({
       type: 'DELIVERED' as const, at: row.createdAt, ...base(row.order), returnReference: null,
-      cashPaise: cashFor('COD_COLLECTED', (entry) => entry.orderId === row.order.id), reason: null, recordedBy: who(row.adminUserId),
+      cashPaise: cashFor('COD_COLLECTED', (entry) => entry.orderId === row.order.id), reason: null, recordedBy: who(row.adminUserId), oldItemCollected: swapped.has(doorEventId(row.id)),
     })),
     ...failed.map((row) => ({
       type: 'DELIVERY_FAILED' as const, at: row.createdAt, ...base(row.order), returnReference: null,
-      cashPaise: null, reason: row.adminUserId === riderId ? row.note : null, recordedBy: who(row.adminUserId),
+      cashPaise: null, reason: row.adminUserId === riderId ? row.note : null, recordedBy: who(row.adminUserId), oldItemCollected: swapped.has(doorEventId(row.id)),
     })),
     ...pickupSteps.map((row) => ({
       type: row.action === 'PICK_UP' ? 'PICKED_UP' as const : 'PICKUP_MISSED' as const, at: row.createdAt, ...base(row.case.order),
       returnReference: caseRef(row.caseId),
       cashPaise: row.action === 'PICK_UP' ? cashFor('REFUND_PAID', (entry) => entry.returnCaseId === row.caseId) : null,
-      reason: row.action === 'PICKUP_FAILED' && row.adminId === riderId ? row.note : null, recordedBy: who(row.adminId),
+      reason: row.action === 'PICKUP_FAILED' && row.adminId === riderId ? row.note : null, recordedBy: who(row.adminId), oldItemCollected: false,
     })),
     ...moves.flatMap((row) => {
       const order = row.order ?? row.returnCase?.order;
       return order ? [{
         type: 'MOVED_AWAY' as const, at: row.createdAt, ...base(order),
-        returnReference: row.returnCaseId ? caseRef(row.returnCaseId) : null, cashPaise: null, reason: null, recordedBy: 'SHOP' as const,
+        returnReference: row.returnCaseId ? caseRef(row.returnCaseId) : null, cashPaise: null, reason: null, recordedBy: 'SHOP' as const, oldItemCollected: false,
       }] : [];
     }),
   ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.orderNumber.localeCompare(b.orderNumber));

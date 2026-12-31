@@ -8,7 +8,7 @@ import type { ActionAnswer, ReportAnswer } from '../../features/operations/opera
 import { apiVersionOf } from '../../features/session/api-version';
 import {
   type CashSummary, CODE_RULES, CODE_STATES, DELIVERY_STATUSES, type Delivery, type History, type HistoryEvent, type LedgerEntry, type Page,
-  type Pickup, type Rider, type RiderSession, type ShopContact, type TaskItem, type TaskPlace, type Today, type Verification,
+  type Pickup, type Replacement, type Rider, type RiderSession, type ShopContact, type TaskItem, type TaskPlace, type Today, type Verification,
 } from '../../types/rider';
 import {
   asArray, asBoolean, asInteger, asIsoTime, asNullableInteger, asNullableIsoTime, asNullableString, asObject, asOneOf, asString, type JsonObject,
@@ -60,6 +60,12 @@ function parseVerification(value: unknown): Verification | null {
   };
 }
 
+function parseReplacement(value: unknown): Replacement | null {
+  if (value === null || value === undefined) return null;
+  const dto = asObject(value);
+  return { originalOrderNumber: asString(dto.originalOrderNumber), collect: asArray(dto.collect, parseItem) };
+}
+
 function parseDelivery(value: unknown): Delivery {
   const dto = asObject(value);
   return {
@@ -73,6 +79,7 @@ function parseDelivery(value: unknown): Delivery {
     cashRisk: optionalBoolean(dto.cashRisk),
     attemptKey: asNullableString(dto.attemptKey),
     verification: parseVerification(dto.verification),
+    replacement: parseReplacement(dto.replacement),
   };
 }
 
@@ -173,6 +180,7 @@ function parseHistoryEvent(value: unknown): HistoryEvent {
     cashPaise: asNullableInteger(dto.cashPaise),
     reason: asNullableString(dto.reason),
     recordedBy: asString(dto.recordedBy),
+    oldItemCollected: optionalBoolean(dto.oldItemCollected),
   };
 }
 

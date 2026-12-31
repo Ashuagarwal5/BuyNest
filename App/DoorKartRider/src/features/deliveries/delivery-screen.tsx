@@ -14,7 +14,7 @@ import { PlaceCard } from '@/features/deliveries/place-card';
 import { pendingFor } from '@/features/operations/operation-model';
 import { useOperations } from '@/features/operations/operations-context';
 import { hidesMoney, pendingText } from '@/features/operations/pending-text';
-import { doorNotes } from '@/features/record/door-model';
+import { doorNotes, isSwap } from '@/features/record/door-model';
 import { TaskActions } from '@/features/record/task-actions';
 import { TaskScreen } from '@/features/today/task-screen';
 import { showsCashWarning } from '@/features/today/today-model';
@@ -35,20 +35,30 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
   const pending = pendingFor(operations, delivery.id);
   const isMoneyHidden = hidesMoney(pending);
   const notes = pending ? [] : doorNotes(delivery);
+  const { replacement } = delivery;
   return (
     <>
       <View style={styles.title}>
         <AppText variant="heading" selectable>{delivery.orderNumber}</AppText>
         <StatusBadge label={Strings.status[delivery.orderStatus]} color={delivery.orderStatus === 'OUT_FOR_DELIVERY' ? 'success' : 'primary'} />
       </View>
+      {replacement ? (
+        <View style={styles.replacement}>
+          <StatusBadge label={isSwap(delivery) ? Strings.swap.label : Strings.swap.replacement} color="accentStrong" />
+          <AppText color="textSecondary">{Strings.swap.forOrder(replacement.originalOrderNumber)}</AppText>
+        </View>
+      ) : null}
       {showsCashWarning(delivery) && !isMoneyHidden ? <Notice tone="danger">{Strings.notices.cashRisk}</Notice> : null}
       <PlaceCard place={delivery} />
-      <ItemsCard title={Strings.delivery.items} items={delivery.items} />
+      {replacement && isSwap(delivery) ? <ItemsCard title={Strings.swap.collect} items={replacement.collect} /> : null}
+      <ItemsCard title={replacement ? Strings.swap.handOver : Strings.delivery.items} items={delivery.items} />
       <SectionCard title={Strings.delivery.money}>
-        <View style={styles.rows}>
-          <ValueRow label={Strings.delivery.total} value={formatCurrency(delivery.totalPaise)} />
-          <ValueRow label={Strings.delivery.paid} value={formatCurrency(delivery.totalPaise - delivery.amountDuePaise)} />
-        </View>
+        {replacement ? null : (
+          <View style={styles.rows}>
+            <ValueRow label={Strings.delivery.total} value={formatCurrency(delivery.totalPaise)} />
+            <ValueRow label={Strings.delivery.paid} value={formatCurrency(delivery.totalPaise - delivery.amountDuePaise)} />
+          </View>
+        )}
         {pending && isMoneyHidden ? (
           <AppText variant="bodyStrong">{pendingText(pending)}</AppText>
         ) : delivery.amountDuePaise > 0 ? (
@@ -57,7 +67,7 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
             <AppText variant="display" color="primary">{formatCurrency(delivery.amountDuePaise)}</AppText>
           </View>
         ) : (
-          <AppText variant="bodyStrong" color="success">{Strings.delivery.nothingDue}</AppText>
+          <AppText variant="bodyStrong" color="success">{replacement ? Strings.swap.nothingToPay : Strings.delivery.nothingDue}</AppText>
         )}
       </SectionCard>
       {notes.length > 0 ? (
@@ -77,6 +87,7 @@ function DeliveryDetails({ delivery }: { delivery: Delivery }) {
 
 const styles = StyleSheet.create({
   title: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  replacement: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   rows: { gap: Spacing.one },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
   noteText: { flex: 1 },

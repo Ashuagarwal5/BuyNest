@@ -31,7 +31,7 @@ import {
   type StatusChangeExtras,
   type StatusRequestKey,
 } from '../../orders/order-lifecycle.js';
-import { recordReplacementDelivered, replacementBlock } from '../../returns/replacements.service.js';
+import { recordOldItemCollected, recordReplacementDelivered, replacementBlock, swapPending } from '../../returns/replacements.service.js';
 import { cancelledBy, returnSummary } from '../../../lib/order-cancel.js';
 import type { ListOrdersQuery } from './admin-orders.schemas.js';
 
@@ -65,7 +65,7 @@ const listSelect = {
   goodsNeedChecking: true,
   kind: true,
   awaitingStock: true,
-  replacementCase: { select: { replacementMode: true, receivedAt: true, order: { select: { id: true, orderNumber: true } } } },
+  replacementCase: { select: { replacementMode: true, goodsStage: true, receivedAt: true, order: { select: { id: true, orderNumber: true } } } },
   rider: { select: { id: true, name: true, isActive: true } },
   items: { select: { quantity: true, openBoxPromised: true } },
   statusHistory: { select: { status: true, createdAt: true, adminUserId: true, isAutomatic: true }, orderBy: { createdAt: 'asc' } },
@@ -87,6 +87,7 @@ function toListItem(order: ListedOrder) {
     ...rest,
     // For a replacement: the order first bought.
     replacementFor: replacementCase?.order ?? null,
+    swapPending: swapPending(replacementCase),
     cancelledBy: cancelledBy(order.orderStatus, statusHistory),
     returns: returnSummary(returnCases),
     amountDuePaise: order.grandTotalPaise - order.amountPaidPaise,
@@ -117,7 +118,8 @@ const detailInclude = {
     include: { adminUser: { select: { id: true, name: true } } },
   },
   returnCases: { select: { status: true, kind: true, approvedAmountPaise: true, refundPaidAt: true } },
-  replacementCase: { select: { id: true, status: true, replacementMode: true, faultReason: true, receivedAt: true, order: { select: { id: true, orderNumber: true } } } },
+  replacementCase: { select: { id: true, status: true, replacementMode: true, faultReason: true, goodsStage: true, receivedAt: true, order: { select: { id: true, orderNumber: true } },
+    items: { select: { quantity: true, orderItem: { select: { productName: true, packLabel: true } } }, orderBy: { id: 'asc' } } } },
   rider: { select: { id: true, name: true, isActive: true } },
 } satisfies Prisma.OrderInclude;
 
@@ -152,6 +154,8 @@ function toDetail(order: DetailedOrder) {
           caseId: order.replacementCase.id, status: order.replacementCase.status, mode: order.replacementCase.replacementMode,
           faultReason: order.replacementCase.faultReason, originalOrder: order.replacementCase.order,
           blockedBy: replacementBlock(order, 'PACKED')?.message ?? null,
+          // The faulty item is collected in the same visit: "Swap completed" takes the place of "Delivered".
+          swapPending: swapPending(order.replacementCase), collect: order.replacementCase.items.map((item) => ({ ...item.orderItem, quantity: item.quantity })),
         }
       : null,
     items: order.items.map((item) => ({
@@ -462,8 +466,12 @@ export async function changeOrderStatus(
   return getOrderDetail(id, admin);
 }
 
-/** What was found at the door with open-box goods: accepted (with Delivered) or refused and why (with Delivery failed). */
-export type DoorCheck = { openBoxAccepted?: boolean | undefined; openBoxReason?: OpenBoxReason | undefined };
+/**
+ * What was found at the door with open-box goods: accepted (with Delivered) or refused and why (with Delivery failed).
+ * For a swap, `oldItemCollected` says the faulty item came along: with Delivered the swap is complete, with Delivery
+ * failed only the faulty item changed hands.
+ */
+export type DoorCheck = { openBoxAccepted?: boolean | undefined; openBoxReason?: OpenBoxReason | undefined; oldItemCollected?: boolean | undefined };
 
 /**
  * What a status change means for the check at the door, as columns of the same UPDATE. The caller holds the order lock
@@ -565,11 +573,11 @@ export async function changeOrderStatusInTx(
     select: {
       id: true, orderNumber: true, orderStatus: true, riderId: true, accountId: true, deliveryCodeRule: true,
       goodsNeedChecking: true, openBoxOutcome: true, kind: true, awaitingStock: true, replacementCaseId: true,
-      replacementCase: { select: { replacementMode: true, receivedAt: true } }, items: { where: { openBoxPromised: true }, select: { id: true }, take: 1 },
+      replacementCase: { select: { replacementMode: true, goodsStage: true, receivedAt: true } }, rider: { select: { name: true } }, items: { where: { openBoxPromised: true }, select: { id: true }, take: 1 },
     },
   });
   const allowed = before !== null && ORDER_TRANSITIONS[before.orderStatus].includes(to);
-  const blocked = allowed ? replacementBlock(before, to) : null;
+  const blocked = allowed ? replacementBlock(before, to, door.oldItemCollected) : null;
   if (blocked) throw blocked;
   const doorExtras = allowed ? await doorChanges(tx, to, before, door, now) : {};
 
@@ -604,8 +612,12 @@ export async function changeOrderStatusInTx(
   }
 
   const history = await addStatusHistory(tx, id, to, note, admin.id, request);
-  if (to === 'DELIVERED' && before?.replacementCaseId) {
-    await recordReplacementDelivered(tx, { id, orderNumber: before.orderNumber, replacementCaseId: before.replacementCaseId }, history.id, admin);
+  if (before?.replacementCaseId) {
+    const replacement = { id, orderNumber: before.orderNumber, replacementCaseId: before.replacementCaseId };
+    // The rider who has the order went, whoever records it.
+    const collectedBy = door.oldItemCollected ? (before.rider?.name ?? admin.name) : null;
+    if (to === 'DELIVERED') await recordReplacementDelivered(tx, replacement, history.id, admin, collectedBy);
+    else if (to === 'DELIVERY_FAILED' && collectedBy !== null) await recordOldItemCollected(tx, replacement, history.id, admin, collectedBy);
   }
   await emitOrderStatusEvent(tx, id, to, history.id);
 }
@@ -632,7 +644,7 @@ export async function reopenDeliveredOrder(
 ): Promise<AdminOrderDetail> {
   await prisma.$transaction(async (tx) => {
     if ((await tx.order.findUnique({ where: { id }, select: { kind: true } }))?.kind === 'REPLACEMENT') {
-      throw unprocessable('ORDER_CORRECTION_NOT_ALLOWED', 'This is a replacement, so its delivery cannot be reopened.');
+      throw unprocessable('ORDER_CORRECTION_NOT_ALLOWED', 'This is a replacement. Undo its delivery on the original order, in the Returns section.');
     }
     const { count } = await tx.order.updateMany({
       where: { id, orderStatus: 'DELIVERED', paymentStatus: 'PENDING' },

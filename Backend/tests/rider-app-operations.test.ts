@@ -362,7 +362,7 @@ describe('what the rider sees meanwhile', () => {
     cashInHandPaise: 100,
     deliveries: ['a', 'b'].map((id) => ({
       id, orderNumber: id, orderStatus: 'PACKED' as const, items: [], totalPaise: 45000, amountDuePaise: 45000, cashRisk: false, attemptKey: 'a1.old', customerName: '', customerPhone: '',
-      addressLine1: '', addressLine2: null, landmark: null, area: '', city: '', pincode: '', deliveryInstructions: null, latitude: null, longitude: null, pinPincodeMismatch: false, verification: null,
+      addressLine1: '', addressLine2: null, landmark: null, area: '', city: '', pincode: '', deliveryInstructions: null, latitude: null, longitude: null, pinPincodeMismatch: false, verification: null, replacement: null,
     })),
     pickups: [],
   });

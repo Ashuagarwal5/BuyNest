@@ -53,9 +53,12 @@ export const changeOrderStatusBodySchema = z
     openBoxAccepted: z.literal(true).optional(),
     /** With DELIVERY_FAILED: the customer refused open-box items, so they need checking when they are back. */
     openBoxReason: z.enum(OpenBoxReason).optional(),
+    /** For a swap: the faulty item was collected. With DELIVERED the swap is complete; with DELIVERY_FAILED only that happened. */
+    oldItemCollected: z.literal(true).optional(),
   })
   .refine((body) => body.openBoxAccepted === undefined || body.status === 'DELIVERED', { message: 'Only when marking an order delivered', path: ['openBoxAccepted'] })
   .refine((body) => body.openBoxReason === undefined || body.status === 'DELIVERY_FAILED', { message: 'Only when a delivery failed', path: ['openBoxReason'] })
+  .refine((body) => body.oldItemCollected === undefined || ['DELIVERED', 'DELIVERY_FAILED'].includes(body.status), { message: 'Only with a delivery', path: ['oldItemCollected'] })
   // A failed delivery always says why: it decides whether to send the order again or cancel it.
   .refine((body) => body.status !== 'DELIVERY_FAILED' || (body.note ?? '').trim().length >= 5, {
     message: 'Say what happened (at least 5 characters).',

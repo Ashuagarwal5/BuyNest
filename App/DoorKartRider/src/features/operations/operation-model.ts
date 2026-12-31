@@ -1,5 +1,5 @@
 /**
- * One update a rider confirmed (Start, Delivered, Couldn't deliver, Picked up, Couldn't pick up), and the rules for
+ * One update a rider confirmed (Start, Delivered, Couldn't deliver, the two ends of a swap, Picked up, Couldn't pick up), and the rules for
  * what may happen to it. It is saved on the phone before it is sent and kept until the server's answer is known, so
  * a lost answer can never lose cash or record it twice. Plan sections 4.1 to 4.6; Backend/docs/rider-app.md.
  *
@@ -8,7 +8,7 @@
 import type { ApiError } from '../../services/api/rider-errors';
 
 /** Later kinds of update (such as "cash in hand" before Delivered) are added here; stored records keep working. */
-export const OPERATION_ACTIONS = ['START', 'DELIVERED', 'FAILED', 'PICKED_UP', 'MISSED'] as const;
+export const OPERATION_ACTIONS = ['START', 'DELIVERED', 'FAILED', 'SWAPPED', 'COLLECTED', 'PICKED_UP', 'MISSED'] as const;
 export type OperationAction = (typeof OPERATION_ACTIONS)[number];
 
 export const OPERATION_STATES = [
@@ -26,10 +26,10 @@ export type OperationState = (typeof OPERATION_STATES)[number];
 
 export type OperationBody = {
   cashCollectedPaise?: number;
-  /** With Delivered: the customer looked at the open-box items and accepts them. */
+  /** With Delivered or Swap completed: the customer looked at the open-box items and accepts them. */
   openBoxAccepted?: true;
   reason?: string;
-  /** With Couldn't deliver: the customer refused the open-box items, so the shop checks them. */
+  /** With Couldn't deliver, or only the faulty item collected: the customer refused the open-box items, so the shop checks them. */
   openBoxReason?: string;
   receiptNumber?: string;
   note?: string;
@@ -83,6 +83,8 @@ const PATHS: Record<OperationAction, (taskId: string) => string> = {
   START: (id) => `/rider/orders/${id}/start`,
   DELIVERED: (id) => `/rider/orders/${id}/delivered`,
   FAILED: (id) => `/rider/orders/${id}/failed`,
+  SWAPPED: (id) => `/rider/orders/${id}/swapped`,
+  COLLECTED: (id) => `/rider/orders/${id}/collected`,
   PICKED_UP: (id) => `/rider/pickups/${id}/picked-up`,
   MISSED: (id) => `/rider/pickups/${id}/missed`,
 };

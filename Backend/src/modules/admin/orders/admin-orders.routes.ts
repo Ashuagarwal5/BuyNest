@@ -55,7 +55,7 @@ adminOrdersRouter.get('/:id', async (req, res) => {
 adminOrdersRouter.patch('/:id/status', async (req, res) => {
   const { id } = idParamsSchema.parse(req.params);
   const body = changeOrderStatusBodySchema.parse(req.body);
-  sendSuccess(res, await changeOrderStatus(id, body.status, body.note, getAdmin(res), { openBoxAccepted: body.openBoxAccepted, openBoxReason: body.openBoxReason }));
+  sendSuccess(res, await changeOrderStatus(id, body.status, body.note, getAdmin(res), { openBoxAccepted: body.openBoxAccepted, openBoxReason: body.openBoxReason, oldItemCollected: body.oldItemCollected }));
 });
 
 adminOrdersRouter.patch('/:id/payment', async (req, res) => {

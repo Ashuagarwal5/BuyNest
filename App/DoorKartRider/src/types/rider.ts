@@ -51,6 +51,13 @@ export type Verification = {
   emailStatus: string | null;
 };
 
+/** Set on a delivery that replaces a faulty item: nothing to pay. */
+export type Replacement = {
+  originalOrderNumber: string;
+  /** The faulty items to take back in the same visit (a swap). Empty when there is nothing to take back. */
+  collect: TaskItem[];
+};
+
 export type Delivery = TaskPlace & {
   id: string;
   orderNumber: string;
@@ -63,6 +70,7 @@ export type Delivery = TaskPlace & {
   attemptKey: string | null;
   /** Null when no delivery code applies: the shop does not use them, or the order is not on its way. */
   verification: Verification | null;
+  replacement: Replacement | null;
 };
 
 export type Pickup = {
@@ -114,6 +122,8 @@ export type HistoryEvent = {
   cashPaise: number | null;
   reason: string | null;
   recordedBy: string;
+  /** A swap: the faulty item was collected in this visit. */
+  oldItemCollected: boolean;
 };
 
 export type History = { cash: CashSummary; events: Page<HistoryEvent> };
