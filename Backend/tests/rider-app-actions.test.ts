@@ -7,6 +7,7 @@ import { OperationSender } from '../../App/DoorKartRider/src/features/operations
 import { OperationStore } from '../../App/DoorKartRider/src/features/operations/operation-store-protocol.js';
 import { ApiError } from '../../App/DoorKartRider/src/services/api/rider-errors.js';
 import { parseActionAnswer, parseLookup, parseReport, parseToday } from '../../App/DoorKartRider/src/services/api/rider-parse.js';
+import { shopDayKey } from '../src/lib/time.js';
 import { prisma } from './helpers.js';
 import { fakePhone } from './rider-app-fakes.js';
 import { api, appGet, appPost, riderWorld, type Rider, type RiderWorld } from './rider-world.js';
@@ -89,7 +90,7 @@ describe('the five updates', () => {
     const before = (await app.today()).cashInHandPaise;
     await app.record(missedDraft(await app.pickup(id), 'Phone not answered'));
     expect(await app.pickup(id)).toMatchObject({ isScheduled: false });
-    expect((await w.helper.post(`${api}/returns/${id}/actions`).send({ requestId: randomUUID(), note: 'Again', action: 'SCHEDULE_PICKUP', pickupDate: '2026-12-31', riderId: w.ravi.id })).status).toBeLessThan(300);
+    expect((await w.helper.post(`${api}/returns/${id}/actions`).send({ requestId: randomUUID(), note: 'Again', action: 'SCHEDULE_PICKUP', pickupDate: shopDayKey(new Date()), riderId: w.ravi.id })).status).toBeLessThan(300);
     await app.record(pickedUpDraft(await app.pickup(id), 'R-1001', ''));
     expect(app.open()).toEqual([]);
     expect((await app.today()).cashInHandPaise).toBe(before - 5000);
