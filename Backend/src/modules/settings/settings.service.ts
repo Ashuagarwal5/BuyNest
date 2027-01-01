@@ -350,6 +350,13 @@ export function replacementWindowDays(settings: SettingsReader): number {
   return Number.isInteger(days) && days >= 1 && days <= 60 ? days : 7;
 }
 
+export type ReplacementPolicy = { customerRequestsEnabled: boolean; windowDays: number };
+
+/** Customer replacement requests: off until the shop turns them on. */
+export function replacementPolicy(settings: SettingsReader): ReplacementPolicy {
+  return { customerRequestsEnabled: settings.text('replacements.customerRequestsEnabled') === 'true', windowDays: replacementWindowDays(settings) };
+}
+
 /** "1.2.0" as [1, 2, 0]; null for anything else. At most three parts, each at most 5 digits. */
 export function parseAppVersion(value: string): number[] | null {
   const text = value.trim();

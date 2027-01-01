@@ -24,8 +24,11 @@ export type Selection = Readonly<Record<string, number>>;
 
 export type ChosenItem = ReturnRequestBody['items'][number];
 
+/** All a line needs for choosing units of it. */
+type Choice = Pick<ReturnableItem, 'orderItemId' | 'returnableQuantity'>;
+
 /** The chosen lines, each within what can still be returned, in the order's own order. */
-export function chosenItems(selection: Selection, items: readonly ReturnableItem[]): ChosenItem[] {
+export function chosenItems(selection: Selection, items: readonly Choice[]): ChosenItem[] {
   return items.flatMap((item) => {
     const wanted = Math.trunc(selection[item.orderItemId] ?? 0);
     const quantity = Math.min(item.returnableQuantity, Math.max(0, wanted));
@@ -34,34 +37,36 @@ export function chosenItems(selection: Selection, items: readonly ReturnableItem
 }
 
 /** One more or one fewer unit of a line, never below 0 or above what can be returned. */
-export function changeQuantity(selection: Selection, item: ReturnableItem, delta: number): Selection {
+export function changeQuantity(selection: Selection, item: Choice, delta: number): Selection {
   const current = Math.min(item.returnableQuantity, Math.max(0, selection[item.orderItemId] ?? 0));
   const next = Math.min(item.returnableQuantity, Math.max(0, current + delta));
   return { ...selection, [item.orderItemId]: next };
 }
 
 /** Every unit that can still be returned: the "return everything" shortcut. */
-export function selectAll(items: readonly ReturnableItem[]): Selection {
+export function selectAll(items: readonly Choice[]): Selection {
   return Object.fromEntries(items.map((item) => [item.orderItemId, item.returnableQuantity]));
 }
 
 /** Spaces tidied the way the server tidies them, so the length checked here is the length it checks. */
 export const tidyDetails = (text: string) => text.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 
-export type DraftCheck =
-  | { ok: true; body: Omit<ReturnRequestBody, 'clientRequestId'> }
+export type DraftCheck<Reason extends string = ReturnReason> =
+  | { ok: true; body: { items: ChosenItem[]; reason: Reason; details?: string } }
   | { ok: false; message: string };
 
+const RETURN_WORDS = { noItem: 'Choose at least one item to return.', noReason: 'Choose why you are returning it.' };
+
 /** Whether the form can be sent, and the request it would send (without its retry key). */
-export function checkDraft(draft: {
+export function checkDraft<Reason extends string>(draft: {
   selection: Selection;
-  items: readonly ReturnableItem[];
-  reason: ReturnReason | null;
+  items: readonly Choice[];
+  reason: Reason | null;
   details: string;
-}): DraftCheck {
+}, words = RETURN_WORDS): DraftCheck<Reason> {
   const items = chosenItems(draft.selection, draft.items);
-  if (items.length === 0) return { ok: false, message: 'Choose at least one item to return.' };
-  if (!draft.reason) return { ok: false, message: 'Choose why you are returning it.' };
+  if (items.length === 0) return { ok: false, message: words.noItem };
+  if (!draft.reason) return { ok: false, message: words.noReason };
   const details = tidyDetails(draft.details);
   if (draft.reason === 'OTHER' && details.length < DETAILS_MIN) {
     return { ok: false, message: `Tell the shop what is wrong (at least ${DETAILS_MIN} characters).` };

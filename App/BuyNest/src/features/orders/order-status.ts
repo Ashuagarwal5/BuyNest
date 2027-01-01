@@ -34,3 +34,6 @@ export const ORDER_PROGRESS_STEPS: OrderStatus[] = [
   'OUT_FOR_DELIVERY',
   'DELIVERED',
 ];
+
+/** A replacement is made by the shop, already confirmed: nobody placed it. */
+export const REPLACEMENT_PROGRESS_STEPS = ORDER_PROGRESS_STEPS.slice(1);

@@ -24,6 +24,7 @@ export const MAX_OPEN_ORDERS_PER_ACCOUNT = 5;
 const orderInclude = {
   items: { include: { components: true }, orderBy: { productName: 'asc' } },
   statusHistory: { orderBy: { createdAt: 'asc' } },
+  replacementCase: { select: { order: { select: { orderNumber: true } } } },
 } satisfies Prisma.OrderInclude;
 
 type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
@@ -32,6 +33,8 @@ type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude 
 function toPublicOrder(order: OrderWithRelations) {
   return {
     orderNumber: order.orderNumber,
+    // A Rs 0 replacement for a faulty item: the order it was first bought with, where the replacement can be followed.
+    replacementFor: order.replacementCase?.order.orderNumber ?? null,
     orderStatus: order.orderStatus,
     paymentMethod: order.paymentMethod,
     paymentStatus: order.paymentStatus,

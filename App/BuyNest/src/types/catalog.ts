@@ -18,6 +18,8 @@ export type ProductPolicy = {
   returnable: boolean;
   /** Days after delivery a return can be asked for; undefined when not returnable. */
   returnDays?: number;
+  /** Days after delivery a faulty one can be replaced; undefined when the shop does not take such requests. */
+  replaceDays?: number;
   /** The customer may look at it at the door before accepting it. Missing from older servers and saved carts. */
   openBox?: boolean;
 };

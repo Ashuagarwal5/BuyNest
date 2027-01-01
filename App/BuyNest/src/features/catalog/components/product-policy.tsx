@@ -19,6 +19,7 @@ export function describePolicy(policy: ProductPolicy | undefined): { icon: IconN
       ? { icon: 'check', text: `${policy.returnDays}-day return` }
       : { icon: 'info', text: 'Non-returnable. Damaged or wrong items can still be reported to the shop.' }
   );
+  if (policy.replaceDays !== undefined) rows.push({ icon: 'check', text: `${policy.replaceDays}-day replacement if it is faulty` });
   if (policy.openBox) rows.push({ icon: 'openBox', text: 'Open-box delivery: look at it at the door before you accept it' });
   return rows;
 }

@@ -45,22 +45,29 @@ const BLOCKED_MESSAGES: Record<BlockedReason, string> = {
 };
 
 // Only what the customer needs to follow their return: no staff names, notes, payout references or riders.
-const customerCaseInclude = {
+export const customerCaseInclude = {
   items: { include: { orderItem: { select: { productName: true, packLabel: true, productImage: true } } }, orderBy: { id: 'asc' } },
 } satisfies Prisma.ReturnCaseInclude;
 type CustomerCaseRow = Prisma.ReturnCaseGetPayload<{ include: typeof customerCaseInclude }>;
+
+/** The short reference the customer and the shop both see. */
+export const caseReference = (id: string) => `RT-${id.slice(-6).toUpperCase()}`;
+
+/** Reasons that only a replacement has. It can become a refund, and then shows here among the returns. */
+const REPLACEMENT_REASONS: readonly (ReturnCustomerReason | null)[] = ['DEFECTIVE', 'MISSING_PARTS'];
 
 /** The customer's view of one case. */
 export function toCustomerCase(row: CustomerCaseRow, accountId: string) {
   const decided = row.status === 'APPROVED' || row.status === 'COMPLETED';
   return {
     id: row.id,
-    reference: `RT-${row.id.slice(-6).toUpperCase()}`,
+    reference: caseReference(row.id),
     status: row.status,
     kind: row.kind,
     // SHOP: opened by the shop for the customer. Its free-text reason is a staff note, so it is never shown.
     requestedBy: row.requestedBy,
-    reason: row.customerReason,
+    // Apps and the website from before replacements refuse a reason they do not know.
+    reason: REPLACEMENT_REASONS.includes(row.customerReason) ? null : row.customerReason,
     details: row.requestedBy === 'CUSTOMER' ? row.customerDetails : null,
     requestedAmountPaise: row.requestedAmountPaise,
     approvedAmountPaise: decided ? row.approvedAmountPaise : null,
@@ -98,7 +105,17 @@ export function returnWindow(deliveredAt: Date, windowDays: number) {
   return { closesAt, lastDay: shopDayKey(new Date(closesAt.getTime() - 1)) };
 }
 
-async function findAccountOrder(client: TransactionClient, accountId: string, orderNumber: string) {
+/**
+ * When an order's days start counting: the earlier of the first delivery (kept through a status-only correction) and
+ * this delivery. A genuine redelivery cleared the first, so both are then the new delivery.
+ */
+export function windowStartOf(order: { returnWindowStartsAt: Date | null; deliveredAt: Date | null }) {
+  return order.returnWindowStartsAt && order.deliveredAt
+    ? new Date(Math.min(order.returnWindowStartsAt.getTime(), order.deliveredAt.getTime()))
+    : (order.returnWindowStartsAt ?? order.deliveredAt);
+}
+
+export async function findAccountOrder(client: TransactionClient, accountId: string, orderNumber: string) {
   // Only the account that placed the order sees it; anyone else gets the same answer as for no order at all.
   const order = await client.order.findFirst({ where: { accountId, orderNumber }, select: orderSelect });
   if (!order) throw notFound('ORDER_NOT_FOUND', 'This order could not be found.');
@@ -106,17 +123,13 @@ async function findAccountOrder(client: TransactionClient, accountId: string, or
 }
 
 /** What the order allows right now, line by line. Reads only. */
-async function evaluate(tx: TransactionClient, order: OrderRow, policy: ReturnPolicy, now: Date) {
+export async function evaluate(tx: TransactionClient, order: OrderRow, policy: ReturnPolicy, now: Date) {
   // One after another: a transaction runs its queries on one connection anyway.
   const lines = await purchasedLines(tx, order.id);
   const open = await hasOpenCase(tx, order.id);
   const summary = await moneySummary(tx, order);
   const deliveryAlreadyRefunded = await deliveryRefunded(tx, order.id);
-  // Windows count from the earlier of the first delivery (kept through a status-only correction) and this delivery.
-  // A genuine redelivery cleared the first, so both are then the new delivery.
-  const windowStart = order.returnWindowStartsAt && order.deliveredAt
-    ? new Date(Math.min(order.returnWindowStartsAt.getTime(), order.deliveredAt.getTime()))
-    : (order.returnWindowStartsAt ?? order.deliveredAt);
+  const windowStart = windowStartOf(order);
   const alreadyRefundedPaise = summary.completedRefundPaise + summary.approvedAwaitingPaise;
   const items = lines.map((line) => {
     const left = Math.max(0, line.quantity - line.alreadyReturned);
@@ -156,7 +169,7 @@ async function evaluate(tx: TransactionClient, order: OrderRow, policy: ReturnPo
   else if (!window || now >= window.closesAt) blocked = 'WINDOW_CLOSED';
   else if (open) blocked = 'RETURN_OPEN';
   else if (!items.some((item) => item.returnableQuantity > 0) || order.amountPaidPaise - alreadyRefundedPaise <= 0) blocked = 'NOTHING_RETURNABLE';
-  return { lines, items, blocked, window, alreadyRefundedPaise, deliveryAlreadyRefunded };
+  return { lines, items, blocked, open, window, alreadyRefundedPaise, deliveryAlreadyRefunded };
 }
 type Evaluation = Awaited<ReturnType<typeof evaluate>>;
 
@@ -198,8 +211,8 @@ export async function getCustomerReturns(accountId: string, orderNumber: string,
   return prisma.$transaction(async (tx) => {
     const order = await findAccountOrder(tx, accountId, orderNumber);
     const evaluation = await evaluate(tx, order, policy, now);
-    // Apps and the website refuse a kind of case they do not know, and then show none at all. Replacements stay out
-    // of this list until they can show them; one changed to a refund is an ordinary return and is listed.
+    // Apps and the website from before replacements refuse a kind of case they do not know, and then show none at all.
+    // So replacements have their own route; one changed to a refund is an ordinary return and is listed here.
     const cases = await tx.returnCase.findMany({ where: { orderId: order.id, kind: { not: 'REPLACEMENT' } }, include: customerCaseInclude, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
     return { orderNumber: order.orderNumber, eligibility: eligibilityView(evaluation, policy), cases: cases.map((row) => toCustomerCase(row, accountId)) };
   }, { isolationLevel: 'RepeatableRead' });
@@ -217,7 +230,7 @@ export async function quoteCustomerReturn(accountId: string, orderNumber: string
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-function customerConflict(error: unknown): never {
+export function customerConflict(error: unknown): never {
   // A second case on the order (the partial unique index) or a reused retry key, caught by the database.
   if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
     throw conflict('RETURN_ALREADY_OPEN', 'A return for this order is already in progress. Pull down to refresh.');
@@ -263,21 +276,31 @@ export async function createCustomerReturn(account: { id: string }, orderNumber:
 }
 
 /** Takes back the customer's own request while the shop has not decided. Frees its units at once. */
-export async function withdrawCustomerReturn(account: { id: string }, orderNumber: string, caseId: string, requestId: string) {
+export function withdrawCustomerReturn(account: { id: string }, orderNumber: string, caseId: string, requestId: string) {
+  return withdrawCase(account, orderNumber, caseId, requestId, { kind: { not: 'REPLACEMENT' } }, async (tx) =>
+    toCustomerCase(await tx.returnCase.findUniqueOrThrow({ where: { id: caseId }, include: customerCaseInclude }), account.id));
+}
+
+/** Withdrawing a return or a replacement request: `which` limits it to the kind of its route, `view` answers with it. */
+export async function withdrawCase<T>(
+  account: { id: string }, orderNumber: string, caseId: string, requestId: string, which: Prisma.ReturnCaseWhereInput, view: (tx: TransactionClient) => Promise<T>
+): Promise<T> {
   const hash = fingerprint({ action: 'WITHDRAW', caseId });
   try {
     return await prisma.$transaction(async (tx) => {
       const found = await findAccountOrder(tx, account.id, orderNumber);
       const order = await lockOrderRow(tx, found.id);
-      const row = await tx.returnCase.findFirst({ where: { id: caseId, orderId: order.id }, include: customerCaseInclude });
+      const row = await tx.returnCase.findFirst({ where: { id: caseId, orderId: order.id, ...which } });
       if (!row) throw notFound('RETURN_NOT_FOUND', 'This return could not be found.');
       const prior = await tx.returnCaseEvent.findUnique({ where: { caseId_requestId: { caseId, requestId } } });
       if (prior) {
         if (prior.requestFingerprint !== hash || prior.action !== 'WITHDRAW') throw conflict('IDEMPOTENCY_CONFLICT', 'This request id was already used for something else.');
-        return toCustomerCase(row, account.id);
+        return view(tx);
       }
       if (row.requestedBy !== 'CUSTOMER' || row.requestedByAccountId !== account.id) {
-        throw conflict('RETURN_CANNOT_BE_WITHDRAWN', 'This return was opened by the shop. Please call the shop to change it.');
+        throw conflict('RETURN_CANNOT_BE_WITHDRAWN', row.kind === 'REPLACEMENT'
+          ? 'This replacement was opened by the shop. Please call the shop to change it.'
+          : 'This return was opened by the shop. Please call the shop to change it.');
       }
       if (row.status !== 'REQUESTED') {
         throw conflict('RETURN_CANNOT_BE_WITHDRAWN', row.status === 'WITHDRAWN'
@@ -289,7 +312,7 @@ export async function withdrawCustomerReturn(account: { id: string }, orderNumbe
         caseId, requestId, hash, action: 'WITHDRAW', note: 'Withdrawn by the customer in the app.',
         actor: { kind: 'CUSTOMER', name: order.customerName }, details: {},
       });
-      return toCustomerCase(await tx.returnCase.findUniqueOrThrow({ where: { id: caseId }, include: customerCaseInclude }), account.id);
+      return view(tx);
     });
   } catch (error) {
     return customerConflict(error);

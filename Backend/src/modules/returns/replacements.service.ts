@@ -155,6 +155,15 @@ async function lockReplacement(tx: TransactionClient, caseId: string) {
 }
 type Replacement = NonNullable<Awaited<ReturnType<typeof lockReplacement>>>;
 
+/**
+ * Whether the customer can still have a refund instead: the case is open and its replacement is at the shop, with no
+ * refused goods left to check. The same two rules as `assertStoppable`, for showing the offer.
+ */
+export function refundStillPossible(row: Pick<CaseRow, 'kind' | 'status' | 'replacementOrders'>) {
+  if (row.kind !== 'REPLACEMENT' || (row.status !== 'REQUESTED' && row.status !== 'APPROVED')) return false;
+  return row.replacementOrders.every((order) => order.orderStatus === 'CANCELLED' || (STOPPABLE.includes(order.orderStatus) && !order.goodsNeedChecking));
+}
+
 function assertStoppable(replacement: Replacement) {
   if (!STOPPABLE.includes(replacement.orderStatus)) {
     throw fail(replacement.orderStatus === 'DELIVERED' ? 'The replacement has already been delivered.' : 'The replacement is on its way. Wait until it is delivered or comes back.');
@@ -164,15 +173,18 @@ function assertStoppable(replacement: Replacement) {
   }
 }
 
+/** Who changed something: a staff member, or null for the customer in the app. */
+type By = { id: string } | null;
+
 /** Stops a replacement that is still at the shop, releasing the stock it holds (none while it waits for stock). */
-export async function cancelReplacementOrder(tx: TransactionClient, caseId: string, note: string, admin: AdminContext) {
+export async function cancelReplacementOrder(tx: TransactionClient, caseId: string, note: string, by: By) {
   const replacement = await lockReplacement(tx, caseId);
   if (!replacement) return;
   assertStoppable(replacement);
   await tx.order.update({ where: { id: replacement.id }, data: { orderStatus: 'CANCELLED', cancelledAt: new Date() } });
-  if (!replacement.awaitingStock) await releaseReservations(tx, replacement.id, replacement.items, admin.id);
+  if (!replacement.awaitingStock) await releaseReservations(tx, replacement.id, replacement.items, by?.id);
   await retireVerifications(tx, [replacement.id]);
-  await addStatusHistory(tx, replacement.id, 'CANCELLED', note, admin.id);
+  await addStatusHistory(tx, replacement.id, 'CANCELLED', note, by?.id);
 }
 
 /** "Reserve now": holds stock for a waiting replacement, or changes nothing and says it is still short. */
@@ -212,12 +224,12 @@ export async function quoteInsteadOfReplacement(tx: TransactionClient, row: Case
  * Turns a replacement into an ordinary return with a refund, with the customer's recorded agreement: the replacement
  * order is cancelled and the same case continues, so collecting, checking and paying work as for every other return.
  */
-export async function convertToRefund(tx: TransactionClient, row: CaseRow, order: OrderRow, agreed: { by: 'APP' | 'PHONE'; name: string; amountPaise: number }, admin: AdminContext) {
+export async function convertToRefund(tx: TransactionClient, row: CaseRow, order: OrderRow, agreed: { by: 'APP' | 'PHONE'; name: string; amountPaise: number }, by: By) {
   const quote = await quoteInsteadOfReplacement(tx, row, order);
   if (quote.refundPaise !== agreed.amountPaise) {
     throw fail(`The refund is now Rs ${(quote.refundPaise / 100).toFixed(2)}. Refresh, tell the customer the new amount and try again.`);
   }
-  await cancelReplacementOrder(tx, row.id, 'Refund instead of a replacement', admin);
+  await cancelReplacementOrder(tx, row.id, 'Refund instead of a replacement', by);
   const now = new Date();
   await tx.returnCase.update({
     where: { id: row.id },

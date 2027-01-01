@@ -1,26 +1,24 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { FormField } from '@/components/ui/form-field';
 import { LoadingState } from '@/components/ui/loading-state';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { QuantitySelector } from '@/components/ui/quantity-selector';
 import { Screen } from '@/components/ui/screen';
 import { SectionCard } from '@/components/ui/section-card';
 import { TextLink } from '@/components/ui/text-link';
-import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-context';
+import { ItemRow, NextSteps, ReasonFields, RequestForm, requestStyles } from '@/features/returns/components/request-form';
 import {
-  changeQuantity, checkDraft, chosenItems, DETAILS_MAX, fieldMessage, formatShopDay, itemsFromKey, newRequestId,
-  REASON_OPTIONS, selectAll, selectionKey, type Selection,
+  changeQuantity, checkDraft, chosenItems, fieldMessage, formatShopDay, itemsFromKey, REASON_OPTIONS, selectAll, selectionKey, type Selection,
 } from '@/features/returns/return-request-model';
+import { useSafeRequest } from '@/features/returns/use-safe-request';
 import { type ApiData, useApiData } from '@/hooks/use-api-data';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
-import { useTheme } from '@/hooks/use-theme';
 import { type ApiError, toApiError } from '@/services/api/api-error';
 import { createReturnRequest, fetchOrderReturns, quoteReturn } from '@/services/api/returns-api';
 import type { CustomerReturn, RefundQuote, ReturnableItem, ReturnEligibility, ReturnReason, ReturnRequestBody } from '@/types/returns';
@@ -112,18 +110,12 @@ function describeFailure(error: ApiError): string {
 function ReturnRequestForm(props: { accountId: string; token: string; orderNumber: string; eligibility: ReturnEligibility }) {
   const { accountId, token, orderNumber, eligibility } = props;
   const router = useRouter();
-  const theme = useTheme();
-  const { expireSession } = useAuth();
   const [selection, setSelection] = useState<Selection>({});
   const [reason, setReason] = useState<ReturnReason | null>(null);
   const [details, setDetails] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  // Set while an answer is unconfirmed: the form is frozen and a retry sends exactly the same request.
-  const [uncertain, setUncertain] = useState(false);
-  const [sent, setSent] = useState<CustomerReturn | null>(null);
-  const pending = useRef<ReturnRequestBody | null>(null);
-  const inFlight = useRef(false);
+  const request = useSafeRequest<Omit<ReturnRequestBody, 'clientRequestId'>, CustomerReturn>({
+    token, describeFailure, send: (body) => createReturnRequest(token, orderNumber, body),
+  });
 
   const chosen = chosenItems(selection, eligibility.items);
   const key = selectionKey(chosen);
@@ -132,179 +124,69 @@ function ReturnRequestForm(props: { accountId: string; token: string; orderNumbe
     settledKey === '' ? Promise.resolve(null) : quoteReturn(token, orderNumber, itemsFromKey(settledKey), signal)
   );
 
-  if (sent) return <RequestSent request={sent} onDone={() => router.back()} />;
+  if (request.sent) return <RequestSent request={request.sent} onDone={() => router.back()} />;
 
-  const frozen = busy || uncertain;
   const returnable = eligibility.items.filter((item) => item.returnableQuantity > 0);
 
-  const submit = async () => {
-    if (inFlight.current) return;
-    if (!pending.current) {
-      const check = checkDraft({ selection, items: eligibility.items, reason, details });
-      if (!check.ok) {
-        setError(check.message);
-        return;
-      }
-      pending.current = { clientRequestId: newRequestId(), ...check.body };
-    }
-    inFlight.current = true;
-    setBusy(true);
-    setError('');
-    try {
-      const created = await createReturnRequest(token, orderNumber, pending.current);
-      pending.current = null;
-      setUncertain(false);
-      setSent(created);
-    } catch (failure) {
-      const apiError = toApiError(failure);
-      if (apiError.status === 401) await expireSession(token);
-      if (apiError.isOutcomeUnknown) {
-        setUncertain(true);
-        setError('We could not confirm that your request reached the shop. Try again: the same request is sent, so it can never be sent twice.');
-      } else {
-        pending.current = null;
-        setUncertain(false);
-        setError(describeFailure(apiError));
-      }
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
-  };
-
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={styles.block}>
-          <AppText variant="heading">Order {orderNumber}</AppText>
-          {eligibility.lastDay ? (
-            <AppText variant="caption" color="textSecondary">
-              Returns are open until {formatShopDay(eligibility.lastDay)}.
-            </AppText>
-          ) : null}
-        </View>
-
-        <SectionCard title="What do you want to return?">
-          {returnable.length > 1 ? (
-            <TextLink title="Return everything" disabled={frozen} onPress={() => setSelection(selectAll(eligibility.items))} />
-          ) : null}
-          {eligibility.items.map((item) => (
-            <ItemRow
-              key={item.orderItemId}
-              item={item}
-              quantity={selection[item.orderItemId] ?? 0}
-              disabled={frozen}
-              onChange={(delta) => setSelection((current) => changeQuantity(current, item, delta))}
-            />
-          ))}
-        </SectionCard>
-
-        <SectionCard title="Why are you returning it?">
-          <View accessibilityRole="radiogroup" style={styles.reasons}>
-            {REASON_OPTIONS.map((option) => {
-              const checked = reason === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked, disabled: frozen }}
-                  disabled={frozen}
-                  onPress={() => setReason(option.value)}
-                  style={[
-                    styles.reason,
-                    { borderColor: checked ? theme.primary : theme.border, backgroundColor: checked ? theme.primarySoft : theme.background },
-                  ]}>
-                  <AppText variant={checked ? 'bodyStrong' : 'body'} color={checked ? 'primary' : 'text'}>
-                    {option.label}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
-          <FormField
-            label="Details"
-            optional={reason !== 'OTHER'}
-            value={details}
-            onChangeText={setDetails}
-            editable={!frozen}
-            multiline
-            maxLength={DETAILS_MAX}
-            textAlignVertical="top"
-            style={styles.details}
-            placeholder={reason === 'OTHER' ? 'Tell the shop what is wrong' : 'Anything the shop should know'}
-            hint={`${details.length} / ${DETAILS_MAX} characters. Plain text, no links.`}
-          />
-        </SectionCard>
-
-        <SectionCard title="Your refund">
-          <RefundEstimate chosenCount={chosen.length} settling={settledKey !== key} quote={quote} />
-        </SectionCard>
-
-        <SectionCard title="What happens next">
-          <Step number={1} text="The shop reviews your request and may call you." />
-          <Step number={2} text="Someone from the shop picks the items up from your delivery address." />
-          <Step number={3} text="You get your refund in cash: at pickup, or after the shop checks the items." />
+    <RequestForm
+      submitTitle="Send return request"
+      request={request}
+      onSubmit={() => void request.submit(() => checkDraft({ selection, items: eligibility.items, reason, details }))}>
+      <View style={requestStyles.block}>
+        <AppText variant="heading">Order {orderNumber}</AppText>
+        {eligibility.lastDay ? (
           <AppText variant="caption" color="textSecondary">
-            You can withdraw the request until the shop decides.
+            Returns are open until {formatShopDay(eligibility.lastDay)}.
           </AppText>
-        </SectionCard>
+        ) : null}
+      </View>
 
-        {error ? (
-          <AppText color="danger" accessibilityLiveRegion="polite">
-            {error}
-          </AppText>
+      <SectionCard title="What do you want to return?">
+        {returnable.length > 1 ? (
+          <TextLink title="Return everything" disabled={request.frozen} onPress={() => setSelection(selectAll(eligibility.items))} />
         ) : null}
-        <PrimaryButton title={uncertain ? 'Try again' : 'Send return request'} loading={busy} onPress={() => void submit()} />
-        {uncertain && !busy ? (
-          <TextLink
-            title="Change the request"
-            onPress={() => {
-              // A request that did arrive keeps its order's one open return, so a changed one cannot add a second.
-              pending.current = null;
-              setUncertain(false);
-              setError('');
-            }}
+        {eligibility.items.map((item) => (
+          <ItemRow
+            key={item.orderItemId}
+            name={`${item.productName}${item.packLabel ? ` - ${item.packLabel}` : ''}`}
+            note={returnableNote(item)}
+            available={item.returnableQuantity}
+            quantity={selection[item.orderItemId] ?? 0}
+            disabled={request.frozen}
+            onChange={(delta) => setSelection((current) => changeQuantity(current, item, delta))}
           />
-        ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+        ))}
+      </SectionCard>
+
+      <ReasonFields title="Why are you returning it?" options={REASON_OPTIONS} reason={reason} onReason={setReason} details={details} onDetails={setDetails} disabled={request.frozen} />
+
+      <SectionCard title="Your refund">
+        <RefundEstimate chosenCount={chosen.length} settling={settledKey !== key} quote={quote} />
+      </SectionCard>
+
+      <NextSteps
+        steps={[
+          'The shop reviews your request and may call you.',
+          'Someone from the shop picks the items up from your delivery address.',
+          'You get your refund in cash: at pickup, or after the shop checks the items.',
+        ]}
+      />
+    </RequestForm>
   );
 }
 
-function ItemRow({ item, quantity, disabled, onChange }: { item: ReturnableItem; quantity: number; disabled: boolean; onChange: (delta: number) => void }) {
-  const name = `${item.productName}${item.packLabel ? ` - ${item.packLabel}` : ''}`;
+function returnableNote(item: ReturnableItem): string {
   const returnBy = item.lastDay ? ` · return by ${formatShopDay(item.lastDay)}` : '';
-  const note = !item.isReturnable
-    ? 'This item cannot be returned from the app. If it arrived damaged or wrong, please call the shop.'
-    : item.returnableQuantity === 0
-      ? item.alreadyReturnedQuantity >= item.purchasedQuantity || !item.lastDay
-        ? 'Already returned.'
-        : `The time to return this ended on ${formatShopDay(item.lastDay)}. If something is wrong, please call the shop.`
-      : item.alreadyReturnedQuantity > 0
-        ? `${item.alreadyReturnedQuantity} already returned, ${item.returnableQuantity} left${returnBy}.`
-        : `${formatCurrency(item.unitPrice)} each · you bought ${item.purchasedQuantity}${returnBy}`;
-  return (
-    <View style={styles.item}>
-      <View style={styles.grow}>
-        <AppText variant="bodyStrong" color={item.returnableQuantity > 0 ? 'text' : 'textSecondary'}>
-          {name}
-        </AppText>
-        <AppText variant="caption" color="textSecondary">
-          {note}
-        </AppText>
-      </View>
-      {item.returnableQuantity > 0 ? (
-        <QuantitySelector
-          size="small"
-          quantity={quantity}
-          canDecrement={!disabled && quantity > 0}
-          canIncrement={!disabled && quantity < item.returnableQuantity}
-          onDecrement={() => onChange(-1)}
-          onIncrement={() => onChange(1)}
-        />
-      ) : null}
-    </View>
-  );
+  if (!item.isReturnable) return 'This item cannot be returned from the app. If it arrived damaged or wrong, please call the shop.';
+  if (item.returnableQuantity === 0) {
+    return item.alreadyReturnedQuantity >= item.purchasedQuantity || !item.lastDay
+      ? 'Already returned.'
+      : `The time to return this ended on ${formatShopDay(item.lastDay)}. If something is wrong, please call the shop.`;
+  }
+  return item.alreadyReturnedQuantity > 0
+    ? `${item.alreadyReturnedQuantity} already returned, ${item.returnableQuantity} left${returnBy}.`
+    : `${formatCurrency(item.unitPrice)} each · you bought ${item.purchasedQuantity}${returnBy}`;
 }
 
 type QuoteData = ApiData<RefundQuote | null>;
@@ -318,7 +200,7 @@ function RefundEstimate({ chosenCount, settling, quote }: { chosenCount: number;
   }
   if (quote.status === 'error') {
     return (
-      <View style={styles.block}>
+      <View style={requestStyles.block}>
         <AppText color="danger">Could not work out the refund. {quote.error.message}</AppText>
         <TextLink title="Try again" onPress={quote.reload} />
       </View>
@@ -327,7 +209,7 @@ function RefundEstimate({ chosenCount, settling, quote }: { chosenCount: number;
   if (!quote.data) return null;
   const { items, delivery, refund, limitedByPaid } = quote.data;
   return (
-    <View style={styles.block}>
+    <View style={requestStyles.block}>
       <Line label="Items" value={formatCurrency(items)} />
       {delivery > 0 ? <Line label="Delivery charge" value={formatCurrency(delivery)} /> : null}
       <Line label="Refund" value={formatCurrency(refund)} strong />
@@ -352,23 +234,9 @@ function Line({ label, value, strong = false }: { label: string; value: string; 
   );
 }
 
-function Step({ number, text }: { number: number; text: string }) {
-  const theme = useTheme();
-  return (
-    <View style={styles.step}>
-      <View style={[styles.stepNumber, { backgroundColor: theme.primarySoft }]}>
-        <AppText variant="captionStrong" color="primary">
-          {number}
-        </AppText>
-      </View>
-      <AppText style={styles.grow}>{text}</AppText>
-    </View>
-  );
-}
-
 function RequestSent({ request, onDone }: { request: CustomerReturn; onDone: () => void }) {
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={requestStyles.content}>
       <EmptyState
         icon="success"
         title="Return requested"
@@ -392,52 +260,9 @@ function RequestSent({ request, onDone }: { request: CustomerReturn; onDone: () 
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  content: {
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
-  block: {
-    gap: Spacing.two,
-  },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  grow: {
-    flex: 1,
-  },
-  reasons: {
-    gap: Spacing.two,
-  },
-  reason: {
-    minHeight: MinTouchTarget,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radius.medium,
-    borderWidth: 1,
-  },
-  details: {
-    minHeight: 96,
-  },
   line: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: Spacing.three,
-  },
-  step: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.two,
-  },
-  stepNumber: {
-    width: 24,
-    height: 24,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

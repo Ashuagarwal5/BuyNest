@@ -54,6 +54,8 @@ export type OrderStatusEvent = {
  */
 export type Order = {
   orderNumber: string;
+  /** For a Rs 0 replacement of a faulty item: the order it was bought with, where the replacement is followed. */
+  replacementFor?: string | null;
   customerName: string;
   customerPhone: string;
   deliveryAddress: OrderAddress;

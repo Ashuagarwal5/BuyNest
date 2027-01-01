@@ -222,6 +222,15 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     max: 60,
   },
   {
+    key: 'replacements.customerRequestsEnabled',
+    group: 'returns',
+    label: 'Customers can request replacements in the app',
+    description:
+      'For faulty items of products marked "Replaceable". First write your replacement terms on your return policy page. Turning it off stops new requests; staff can always open replacements.',
+    type: 'boolean',
+    defaultValue: 'false',
+  },
+  {
     key: 'replacements.windowDays',
     group: 'returns',
     label: 'Replacement window after delivery (days)',

@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Icon } from '@/components/ui/icon';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/features/orders/components/status-badges';
 import type { OrderDetail } from '@/features/orders/order-reducer';
@@ -37,6 +38,7 @@ export function OrderCard({ tracked, detail }: OrderCardProps) {
       {/* Link's asChild overrides a function `style`, so pressed feedback lives on the inner View. */}
       <Pressable
         accessibilityLabel={[
+          order?.replacementFor ? 'Replacement' : null,
           firstItem?.productName,
           moreLabel,
           `Order ${tracked.orderNumber}`,
@@ -62,11 +64,11 @@ export function OrderCard({ tracked, detail }: OrderCardProps) {
                       {formatDateTime(order.createdAt)} · {countItems(order.items)}
                     </AppText>
                   </View>
-                  <AppText variant="bodyStrong">{formatCurrency(order.grandTotal)}</AppText>
+                  {order.replacementFor ? null : <AppText variant="bodyStrong">{formatCurrency(order.grandTotal)}</AppText>}
                 </View>
                 <View style={styles.badges}>
                   <OrderStatusBadge status={order.orderStatus} />
-                  <PaymentStatusBadge order={order} />
+                  {order.replacementFor ? <StatusBadge label="Replacement" color="accent" /> : <PaymentStatusBadge order={order} />}
                 </View>
                 {order.usesDeliveryCode ? (
                   <AppText variant="captionStrong" color="primary">Open to see your delivery code</AppText>

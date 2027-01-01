@@ -77,6 +77,70 @@ export type OrderReturns = { orderNumber: string; eligibility: ReturnEligibility
 
 export type RefundQuote = { items: number; delivery: number; refund: number; limitedByPaid: boolean };
 
+/** What can be wrong with an item to replace. A change of mind is a return. */
+export type FaultReason = 'DAMAGED' | 'DEFECTIVE' | 'WRONG_ITEM' | 'MISSING_PARTS' | 'OTHER';
+
+/** Why a line cannot be replaced from the app. */
+export type ReplacementBlock = 'NOT_REPLACEABLE' | 'NONE_LEFT' | 'LIMIT_REACHED' | 'WINDOW_CLOSED';
+
+/** Where a replacement stands for the customer, as worked out by the server. */
+export type ReplacementStage =
+  | 'REQUESTED' | 'WITHDRAWN' | 'REJECTED' | 'WAITING_FOR_STOCK' | 'COLLECTING' | 'CHECKING' | 'PREPARING' | 'ON_THE_WAY' | 'NOT_DELIVERED' | 'REPLACED';
+
+/** One line of the order, or of a replacement received for it, and how much of it can be replaced from the app. */
+export type ReplaceableItem = {
+  orderItemId: string;
+  productName: string;
+  packLabel: string | null;
+  purchasedQuantity: number;
+  replaceableQuantity: number;
+  blocked: ReplacementBlock | null;
+  /** Last shop day (YYYY-MM-DD) to ask for a replacement. */
+  lastDay: string | null;
+  isReplacement: boolean;
+  /** How to get money back instead: a return from the app now, or a call to the shop. */
+  refundBy: 'RETURN' | 'CALL_SHOP';
+};
+
+/** A replacement as the customer may see it. One that became a refund is a CustomerReturn instead. */
+export type Replacement = {
+  id: string;
+  reference: string;
+  /** UNKNOWN: a stage from a newer server. */
+  stage: ReplacementStage | 'UNKNOWN';
+  requestedBy: ReturnRequester;
+  reason: FaultReason | null;
+  /** The faulty item is still with the customer and is collected when the good one is handed over. */
+  swapsAtDoor: boolean;
+  /** Shop day (YYYY-MM-DD) of a planned pickup of the faulty item. */
+  pickupDate: string | null;
+  pickupSlot: string | null;
+  /** The Rs 0 order that brings the good item, once the shop agreed. */
+  orderNumber: string | null;
+  /** A refund the shop offers instead, while it can be accepted. */
+  refundOffer: number | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  items: { orderItemId: string; productName: string; packLabel: string | null; quantity: number }[];
+  canWithdraw: boolean;
+};
+
+export type OrderReplacements = {
+  orderNumber: string;
+  canRequest: boolean;
+  blockedReason: string | null;
+  message: string | null;
+  items: ReplaceableItem[];
+  cases: Replacement[];
+};
+
+export type ReplacementRequestBody = {
+  clientRequestId: string;
+  items: { orderItemId: string; quantity: number }[];
+  reason: FaultReason;
+  details?: string;
+};
+
 /** What the app sends: items and a reason, never an amount. */
 export type ReturnRequestBody = {
   clientRequestId: string;

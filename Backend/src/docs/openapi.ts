@@ -50,7 +50,8 @@ import {
 import { createOrderBodySchema, deliveryCheckBodySchema, quoteBodySchema, TRACKING_TOKEN_HEADER } from '../modules/orders/orders.schemas.js';
 import { receivePaymentBody, refundAdvanceBody, reversePaymentBody } from '../modules/admin/payments/payments.schemas.js';
 import { createReturnBody, pickupsQuery, reconciliationQuery, returnActionBody, returnListQuery } from '../modules/admin/returns/returns.schemas.js';
-import { createCustomerReturnBody, quoteCustomerReturnBody, withdrawCustomerReturnBody } from '../modules/returns/customer-returns.schemas.js';
+import { acceptRefundBody, createCustomerReplacementBody, createCustomerReturnBody, quoteCustomerReturnBody, withdrawCustomerReturnBody } from '../modules/returns/customer-returns.schemas.js';
+import { FAULT_REASONS } from '../modules/returns/replacements.service.js';
 import {
   appCodeBody,
   appDeliveredBody,
@@ -537,6 +538,7 @@ const schemas: Record<string, Json> = {
           delivery: { type: 'object', properties: { mode: str({ enum: ['DEFAULT', 'FREE', 'CUSTOM'] }), chargePaise: { type: ['integer', 'null'], description: 'CUSTOM only: this item\'s own delivery charge.' } } },
           returnable: { type: 'boolean' },
           returnDays: { type: ['integer', 'null'], description: 'Days after delivery a return can be asked for; null when not returnable.' },
+          replaceDays: { type: 'integer', description: 'Days after delivery a faulty one can be replaced. Only sent for replaceable products while the shop takes replacement requests.' },
           openBox: { type: 'boolean', description: 'The customer may look at it at the door before accepting it.' },
         },
       },
@@ -563,6 +565,7 @@ const schemas: Record<string, Json> = {
     description: 'The customer-facing order. The tracking token is only returned by order creation.',
     properties: {
       orderNumber: str({ pattern: '^(DK|BN)-\\d{8}-\\d{4,}$' }),
+      replacementFor: nullableStr({ description: 'For a Rs 0 replacement of a faulty item: the number of the order it was bought with. Null for every other order.' }),
       orderStatus: { type: 'string', enum: ORDER_STATUSES },
       paymentMethod: { type: 'string', enum: ['COD'] },
       paymentStatus: { type: 'string', enum: PAYMENT_STATUSES, description: 'Independent from orderStatus: DELIVERED does not mean paid.' },
@@ -662,6 +665,27 @@ const schemas: Record<string, Json> = {
       canWithdraw: { type: 'boolean' },
       items: { type: 'array', items: { type: 'object', properties: { orderItemId: { type: 'string' }, productName: { type: 'string' }, packLabel: { type: ['string', 'null'] }, productImage: { type: ['string', 'null'] }, quantity: { type: 'integer' }, receivedQuantity: { type: ['integer', 'null'] } } } },
       createdAt: { type: 'string', format: 'date-time' }, withdrawnAt: { type: ['string', 'null'], format: 'date-time' },
+    },
+  },
+  CustomerReplacement: {
+    type: 'object',
+    description: 'A replacement as the customer sees it. Never carries staff names, staff notes or rider details.',
+    properties: {
+      id: { type: 'string' }, reference: { type: 'string', example: 'RT-4F2A9C' },
+      status: { type: 'string', enum: ['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED', 'WITHDRAWN'] },
+      stage: { type: 'string', enum: ['REQUESTED', 'WITHDRAWN', 'REJECTED', 'WAITING_FOR_STOCK', 'COLLECTING', 'CHECKING', 'PREPARING', 'ON_THE_WAY', 'NOT_DELIVERED', 'REPLACED'], description: 'Where it stands for the customer. Show a general text for a value you do not know: more may be added.' },
+      requestedBy: { type: 'string', enum: ['SHOP', 'CUSTOMER'], description: 'SHOP: opened by the shop for the customer.' },
+      reason: { type: ['string', 'null'], enum: [...FAULT_REASONS, null] },
+      details: { type: ['string', 'null'] },
+      mode: { type: ['string', 'null'], enum: ['SWAP', 'PICKUP_FIRST', null], description: 'SWAP: the faulty item is collected when the good one is handed over. PICKUP_FIRST: it is collected and checked first. Null until approved.' },
+      goodsStage: { type: 'string', enum: ['WAITING', 'PICKUP_SCHEDULED', 'PICKED_UP', 'RECEIVED'], description: 'Where the faulty item is.' },
+      pickupDate: { type: ['string', 'null'], description: 'Shop day (YYYY-MM-DD) of a planned pickup of the faulty item.' }, pickupSlot: { type: ['string', 'null'] },
+      order: { type: ['object', 'null'], properties: { orderNumber: { type: 'string' }, orderStatus: { type: 'string', enum: ORDER_STATUSES } }, description: 'The Rs 0 order that brings the good item, once approved.' },
+      refundOffer: { type: ['object', 'null'], properties: { amountPaise: { type: 'integer' }, offeredAt: dateTime }, description: 'A refund the shop offers instead. Null once it can no longer be accepted.' },
+      rejectionReason: { type: ['string', 'null'] },
+      canWithdraw: { type: 'boolean' },
+      items: { type: 'array', items: { type: 'object', properties: { orderItemId: { type: 'string' }, productName: { type: 'string' }, packLabel: { type: ['string', 'null'] }, productImage: { type: ['string', 'null'] }, quantity: { type: 'integer' } } } },
+      createdAt: dateTime, replacedAt: { ...dateTime, type: ['string', 'null'] },
     },
   },
   RiderSummary: {
@@ -883,6 +907,12 @@ const exampleReturnCase = {
   pickedUpAt: null, refundPaidAt: null, refundMethod: 'CASH', payoutReference: null, createdAt: NOW, updatedAt: NOW,
 };
 
+const exampleCustomerReplacement = {
+  id: RETURN_ID, reference: 'RT-1234RC', status: 'REQUESTED', stage: 'REQUESTED', requestedBy: 'CUSTOMER', reason: 'DEFECTIVE', details: 'It does not switch on.',
+  mode: null, goodsStage: 'WAITING', pickupDate: null, pickupSlot: null, order: null, refundOffer: null, rejectionReason: null,
+  createdAt: NOW, approvedAt: null, rejectedAt: null, withdrawnAt: null, replacedAt: null,
+  items: [{ orderItemId: 'clx9i2k4a0001abcd1234item00', productName: 'Desk Lamp', packLabel: null, productImage: null, quantity: 1 }], canWithdraw: true,
+};
 const exampleCustomerReturn = {
   id: RETURN_ID, reference: 'RT-1234RC', status: 'REQUESTED', kind: 'RETURN_REFUND', requestedBy: 'CUSTOMER', reason: 'DAMAGED', details: 'The lid is cracked.',
   requestedAmountPaise: 10500, approvedAmountPaise: null, refundTiming: null, refundPaidPaise: null, refundPaidAt: null,
@@ -1267,6 +1297,51 @@ const paths: Record<string, Record<string, Json>> = {
       }),
       data: ref('CustomerReturnCase'), example: { ...exampleCustomerReturn, status: 'WITHDRAWN', withdrawnAt: NOW, canWithdraw: false },
       errors: [400, 401, [404, 'RETURN_NOT_FOUND', 'This return could not be found.'], [409, 'RETURN_CANNOT_BE_WITHDRAWN', 'The shop has already decided on this request, so it can no longer be withdrawn. Please call the shop.']],
+    }),
+  },
+  '/account/orders/{orderNumber}/replacements': {
+    get: operation({
+      tag: 'Account', summary: 'Can a faulty item of this order be replaced? And my replacements on it', security: 'account', parameters: [orderNumberParam],
+      description: [
+        'For a delivered, fully paid order placed with this account. `eligibility.blockedReason` says why a request cannot be sent (REPLACEMENTS_OFF, REPLACEMENT_ORDER, NOT_DELIVERED, NOT_PAID, CASE_OPEN, WINDOW_CLOSED, LIMIT_REACHED, NOTHING_REPLACEABLE) and `message` says it in words. REPLACEMENTS_OFF is the default: the shop turns requests on in its settings.',
+        'Items include delivered replacements (`isReplacement`), which have their own days from their own delivery. `refundBy` says how the customer gets money back instead: RETURN (a return request now) or CALL_SHOP. Always show it next to the request.',
+        'Replacements are never listed under `/returns`. One that became a refund is listed there instead of here.',
+      ].join('\n\n'),
+      data: { type: 'object', properties: { orderNumber: { type: 'string' }, eligibility: { type: 'object', additionalProperties: true }, cases: { type: 'array', items: ref('CustomerReplacement') } } },
+      example: {
+        orderNumber: ORDER_NUMBER,
+        eligibility: { canRequest: true, blockedReason: null, message: null,
+          items: [{ orderItemId: 'clx9i2k4a0001abcd1234item00', productName: 'Desk Lamp', packLabel: null, productImage: null, purchasedQuantity: 1, replaceableQuantity: 1, blockedReason: null, lastDay: '2026-11-11', isReplacement: false, refundBy: 'RETURN' }] },
+        cases: [],
+      },
+      errors: [400, 401, [404, 'ORDER_NOT_FOUND', 'This order could not be found.']],
+    }),
+    post: operation({
+      tag: 'Account', summary: 'Ask for a replacement of a faulty item', security: 'account', parameters: [orderNumberParam], status: 201, okDescription: 'Created',
+      description: 'Opens a case for the shop to review; no stock moves until the shop approves it. Only faults are accepted as a reason; OTHER needs `details`. Sending the same `clientRequestId` again returns the first case (200, header `Idempotent-Replayed: true`). Return and replacement requests together: up to 10 new ones per account per day.',
+      body: jsonBody('POST /account/orders/{orderNumber}/replacements', createCustomerReplacementBody, {
+        broken: { summary: 'One item that does not work', value: { clientRequestId: REQUEST_ID, items: [{ orderItemId: 'clx9i2k4a0001abcd1234item00', quantity: 1 }], reason: 'DEFECTIVE', details: 'It does not switch on.' } },
+      }),
+      data: ref('CustomerReplacement'), example: exampleCustomerReplacement,
+      errors: [400, 401, [404, 'ORDER_NOT_FOUND', 'This order could not be found.'], [409, 'RETURN_ALREADY_OPEN', 'A return or replacement for this order is already in progress.'], [422, 'REPLACEMENT_NOT_ELIGIBLE', 'The time to replace Desk Lamp has passed. Please call the shop if something is wrong.'], 429],
+    }),
+  },
+  '/account/orders/{orderNumber}/replacements/{caseId}/withdraw': {
+    post: operation({
+      tag: 'Account', summary: 'Withdraw my replacement request', security: 'account', parameters: [orderNumberParam, pathParam('caseId', 'Case id', RETURN_ID)],
+      description: 'Only my own request, and only while the shop has not decided. Retrying with the same `requestId` returns the same result.',
+      body: jsonBody('POST /account/orders/{orderNumber}/replacements/{caseId}/withdraw', withdrawCustomerReturnBody, { withdraw: { summary: 'Withdraw', value: { requestId: REQUEST_ID } } }),
+      data: ref('CustomerReplacement'), example: { ...exampleCustomerReplacement, status: 'WITHDRAWN', stage: 'WITHDRAWN', withdrawnAt: NOW, canWithdraw: false },
+      errors: [400, 401, [404, 'RETURN_NOT_FOUND', 'This return could not be found.'], [409, 'RETURN_CANNOT_BE_WITHDRAWN', 'The shop has already decided on this request, so it can no longer be withdrawn. Please call the shop.']],
+    }),
+  },
+  '/account/orders/{orderNumber}/replacements/{caseId}/accept-refund': {
+    post: operation({
+      tag: 'Account', summary: 'Accept the refund the shop offered instead', security: 'account', parameters: [orderNumberParam, pathParam('caseId', 'Case id', RETURN_ID)],
+      description: 'Only while `refundOffer` is not null. `amountPaise` is the offer the customer saw: a different amount is refused, and the server works out what is refunded itself. The replacement is cancelled and the same case goes on as an approved return, which is the answer.',
+      body: jsonBody('POST /account/orders/{orderNumber}/replacements/{caseId}/accept-refund', acceptRefundBody, { accept: { summary: 'Accept', value: { requestId: REQUEST_ID, amountPaise: 10500 } } }),
+      data: ref('CustomerReturnCase'), example: { ...exampleCustomerReturn, status: 'APPROVED', approvedAmountPaise: 10500, reason: null, canWithdraw: false },
+      errors: [400, 401, [404, 'RETURN_NOT_FOUND', 'This replacement could not be found.'], [409, 'REFUND_OFFER_ENDED', 'The replacement is already on its way, so it can no longer be changed to a refund here. Please call the shop if you want your money back.']],
     }),
   },
   '/account/orders/{orderNumber}/cancel': {

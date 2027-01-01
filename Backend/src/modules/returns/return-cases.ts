@@ -118,7 +118,7 @@ export async function hasOpenCase(tx: TransactionClient, orderId: string) {
 export async function purchasedLines(tx: TransactionClient, orderId: string) {
   const lines = await tx.orderItem.findMany({
     where: { OR: [{ orderId }, { root: { orderId }, order: { kind: 'REPLACEMENT', orderStatus: 'DELIVERED' } }] },
-    include: { components: true, root: { select: { unitPricePaise: true } }, order: { select: { id: true, orderNumber: true, kind: true, deliveredAt: true } } },
+    include: { components: true, root: { select: { unitPricePaise: true } }, order: { select: { id: true, orderNumber: true, kind: true, deliveredAt: true, returnWindowStartsAt: true } } },
     orderBy: [{ replacementGeneration: 'asc' }, { productName: 'asc' }, { id: 'asc' }],
   });
   const { out, refunded } = await unitsGivenBack(tx, orderId);

@@ -39,6 +39,8 @@ function parseOrder(value: unknown): Order {
 
   return {
     orderNumber: asString(dto.orderNumber),
+    // Older servers send none.
+    replacementFor: asNullableString(dto.replacementFor),
     customerName: asString(dto.customerName),
     customerPhone: asString(dto.customerPhone),
     deliveryAddress: {

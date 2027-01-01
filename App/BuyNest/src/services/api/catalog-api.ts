@@ -54,6 +54,7 @@ function parsePolicy(value: unknown): ProductPolicy | undefined {
     deliveryCharge: mode === 'CUSTOM' ? charge : undefined,
     returnable: asBoolean(policy.returnable),
     returnDays: asBoolean(policy.returnable) ? returnDays : undefined,
+    replaceDays: policy.replaceDays === null || policy.replaceDays === undefined ? undefined : asInteger(policy.replaceDays),
     openBox: policy.openBox === true,
   };
 }

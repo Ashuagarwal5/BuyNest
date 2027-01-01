@@ -6,7 +6,7 @@ import { descendantIds, loadCategoryNodes, loadCategoryPaths, withCategoryPath }
 import { prisma } from '../../lib/prisma.js';
 import type { ListProductsQuery } from './catalog.schemas.js';
 import { orderableSql } from './orderable.js';
-import { openBoxEnabled, readSettings, returnPolicy, type SettingsReader } from '../settings/settings.service.js';
+import { openBoxEnabled, readSettings, replacementPolicy, returnPolicy, type SettingsReader } from '../settings/settings.service.js';
 import { productRatings, type ProductRating } from '../reviews/reviews.service.js';
 
 /** Only what customers may see: nothing inactive, and no internal stock bookkeeping. */
@@ -19,7 +19,7 @@ const publicProductInclude = {
 type ProductWithRelations = Prisma.ProductGetPayload<{ include: typeof publicProductInclude }>;
 
 /** What the shop's settings add to a product's promises. */
-const shopTerms = (settings: SettingsReader) => ({ defaultReturnDays: returnPolicy(settings).windowDays, openBox: openBoxEnabled(settings) });
+const shopTerms = (settings: SettingsReader) => ({ defaultReturnDays: returnPolicy(settings).windowDays, openBox: openBoxEnabled(settings), replacements: replacementPolicy(settings) });
 
 function toPublicProduct(product: ProductWithRelations, terms: ReturnType<typeof shopTerms>, rating: ProductRating | undefined) {
   // Never negative: a product without backorders keeps reservedQuantity <= stockQuantity,
@@ -63,6 +63,8 @@ function toPublicProduct(product: ProductWithRelations, terms: ReturnType<typeof
       returnDays: product.isReturnable ? (product.returnWindowDays ?? terms.defaultReturnDays) : null,
       // The customer may look at it at the door before accepting it (while the shop has open-box delivery on).
       openBox: terms.openBox && product.openBoxDelivery,
+      // Days to ask for a good one when the item is faulty. Sent only while customers can ask for replacements.
+      ...(terms.replacements.customerRequestsEnabled && product.isReplaceable ? { replaceDays: product.replacementWindowDays ?? terms.replacements.windowDays } : {}),
     },
     // From the reviews shown on the product page; null when there are none or reviews are switched off.
     rating: rating ?? null,

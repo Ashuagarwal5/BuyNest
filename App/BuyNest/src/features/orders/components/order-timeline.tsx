@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Radius, Spacing } from '@/constants/theme';
-import { ORDER_PROGRESS_STEPS, ORDER_STATUS_DISPLAY } from '@/features/orders/order-status';
+import { ORDER_PROGRESS_STEPS, ORDER_STATUS_DISPLAY, REPLACEMENT_PROGRESS_STEPS } from '@/features/orders/order-status';
 import { useTheme } from '@/hooks/use-theme';
 import type { OrderStatus, OrderStatusEvent } from '@/types/order';
 import { formatDateTime } from '@/utils/date';
@@ -13,6 +13,8 @@ type OrderTimelineProps = {
   history: OrderStatusEvent[];
   /** Who cancelled the order, when it is cancelled. */
   cancelledBy?: 'CUSTOMER' | 'SHOP' | null;
+  /** A replacement for a faulty item, rather than an order the customer placed. */
+  isReplacement?: boolean;
 };
 
 /**
@@ -20,9 +22,10 @@ type OrderTimelineProps = {
  * advances an order. Cancelled and failed orders are off the normal path, so they get a
  * notice instead of the steps.
  */
-export function OrderTimeline({ status, history, cancelledBy }: OrderTimelineProps) {
+export function OrderTimeline({ status, history, cancelledBy, isReplacement = false }: OrderTimelineProps) {
   const theme = useTheme();
-  const currentIndex = ORDER_PROGRESS_STEPS.indexOf(status);
+  const steps = isReplacement ? REPLACEMENT_PROGRESS_STEPS : ORDER_PROGRESS_STEPS;
+  const currentIndex = steps.indexOf(status);
   const reachedAt = (step: OrderStatus) => history.find((event) => event.status === step)?.createdAt;
 
   if (currentIndex === -1) {
@@ -30,7 +33,9 @@ export function OrderTimeline({ status, history, cancelledBy }: OrderTimelinePro
     return (
       <View style={styles.notice}>
         <AppText color="danger">
-          {status === 'CANCELLED'
+          {status === 'CANCELLED' && isReplacement
+            ? 'This replacement was stopped.'
+            : status === 'CANCELLED'
             ? cancelledBy === 'CUSTOMER'
               ? 'You cancelled this order.'
               : cancelledBy === 'SHOP'
@@ -49,9 +54,9 @@ export function OrderTimeline({ status, history, cancelledBy }: OrderTimelinePro
 
   return (
     <View>
-      {ORDER_PROGRESS_STEPS.map((step, index) => {
+      {steps.map((step, index) => {
         const isReached = index <= currentIndex;
-        const isLast = index === ORDER_PROGRESS_STEPS.length - 1;
+        const isLast = index === steps.length - 1;
         const timestamp = isReached ? reachedAt(step) : undefined;
         return (
           <View key={step} style={styles.step}>

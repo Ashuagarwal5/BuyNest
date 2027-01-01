@@ -66,7 +66,9 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   // Only a delivered order of the signed-in customer can have returns from the app.
-  const returns = useOrderReturns(order.orderNumber, order.orderStatus === 'DELIVERED');
+  // A replacement's own returns are asked for on the order first bought.
+  const { replacementFor } = order;
+  const returns = useOrderReturns(order.orderNumber, order.orderStatus === 'DELIVERED' && !replacementFor);
   const code = useDeliveryCode(order, view.refresh);
   // The order may have left the shop, or arrived, while the phone was in a pocket.
   useRefreshOnReturn(view.refresh, isUnderway(order.orderStatus));
@@ -109,22 +111,24 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
 
         <SectionCard title={order.orderNumber}>
           <AppText variant="caption" color="textSecondary">
-            Placed on {formatDateTime(order.createdAt)}
+            {replacementFor ? 'Replacement made on' : 'Placed on'} {formatDateTime(order.createdAt)}
           </AppText>
           <OrderStatusBadge status={order.orderStatus} />
         </SectionCard>
 
         <DeliveryCodeCard code={code} />
 
+        {replacementFor ? <ReplacementNotice originalOrderNumber={replacementFor} stopped={order.orderStatus === 'CANCELLED'} /> : null}
+
         {hasOpenBox ? (
           <SectionCard title="Open-box delivery">
-            <AppText>Look at the items marked open-box at the door, before you accept them and pay.</AppText>
-            <AppText variant="caption" color="textSecondary">If something is wrong, tell the delivery person and do not pay.</AppText>
+            <AppText>Look at the items marked open-box at the door, before you accept them{replacementFor ? '' : ' and pay'}.</AppText>
+            <AppText variant="caption" color="textSecondary">If something is wrong, tell the delivery person{replacementFor ? '' : ' and do not pay'}.</AppText>
           </SectionCard>
         ) : null}
 
         <SectionCard title="Order status">
-          <OrderTimeline status={order.orderStatus} history={order.statusHistory} cancelledBy={order.cancelledBy} />
+          <OrderTimeline status={order.orderStatus} history={order.statusHistory} cancelledBy={order.cancelledBy} isReplacement={Boolean(replacementFor)} />
         </SectionCard>
 
         {/* Names and prices are the server's purchase-time snapshot, not today's catalogue. */}
@@ -136,23 +140,28 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
               quantity={item.quantity}
               unitPrice={item.unitPrice}
               lineTotal={item.lineTotal}
-              note={itemTerms(item)}
+              // A replacement's return days still count from the order first bought, so they are only shown there.
+              note={itemTerms(replacementFor ? { openBox: item.openBox } : item)}
             />
           ))}
         </SectionCard>
 
-        <SectionCard title="Price details">
-          <PriceSummary totals={order} couponCode={order.couponCode} />
-        </SectionCard>
+        {replacementFor ? null : (
+          <>
+            <SectionCard title="Price details">
+              <PriceSummary totals={order} couponCode={order.couponCode} />
+            </SectionCard>
 
-        <SectionCard title="Payment">
-          <AppText>
-            {paymentDisplay(order.paymentStatus, order.orderStatus)
-              ? PAYMENT_METHOD_DISPLAY[order.paymentMethod].label
-              : 'Nothing to pay'}
-          </AppText>
-          <PaymentStatusBadge order={order} />
-        </SectionCard>
+            <SectionCard title="Payment">
+              <AppText>
+                {paymentDisplay(order.paymentStatus, order.orderStatus)
+                  ? PAYMENT_METHOD_DISPLAY[order.paymentMethod].label
+                  : 'Nothing to pay'}
+              </AppText>
+              <PaymentStatusBadge order={order} />
+            </SectionCard>
+          </>
+        )}
 
         <OrderReturnsSection orderNumber={order.orderNumber} returns={returns} />
 
@@ -213,6 +222,30 @@ function OrderDetails({ view }: { view: Extract<TrackedOrderView, { status: 'rea
         ) : null}
       </ScrollView>
     </Screen>
+  );
+}
+
+/** What this Rs 0 order is, and the way back to the order where the replacement is followed. */
+function ReplacementNotice({ originalOrderNumber, stopped }: { originalOrderNumber: string; stopped: boolean }) {
+  const router = useRouter();
+  // Set when this page was opened from the original order: going back is then enough, and keeps Back working as expected.
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  return (
+    <SectionCard title="Replacement">
+      <AppText>This {stopped ? 'was meant to replace' : 'replaces'} a faulty item from order {originalOrderNumber}. There is nothing to pay.</AppText>
+      <AppText variant="caption" color="textSecondary">
+        {stopped ? 'See that order for what happens now.' : 'See that order for how it is going, or if something is wrong with this one.'}
+      </AppText>
+      <PrimaryButton
+        title="Open the original order"
+        variant="secondary"
+        onPress={() =>
+          from === originalOrderNumber && router.canGoBack()
+            ? router.back()
+            : router.push({ pathname: '/orders/[id]', params: { id: originalOrderNumber } })
+        }
+      />
+    </SectionCard>
   );
 }
 
