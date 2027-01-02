@@ -93,7 +93,7 @@ export function AddressesScreen() {
             contentContainerStyle={styles.content}
             ItemSeparatorComponent={() => <View style={styles.gap} />}
             ListEmptyComponent={
-              error ? <ErrorState error={error} onRetry={() => void reload()} /> : <EmptyState
+              error ? <ErrorState inline error={error} onRetry={() => void reload()} /> : <EmptyState
                 icon="location"
                 title="No saved addresses"
                 message="Save your delivery address once and pick it at checkout next time."

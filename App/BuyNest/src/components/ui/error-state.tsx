@@ -1,3 +1,5 @@
+import { ScrollView, StyleSheet } from 'react-native';
+
 import { EmptyState } from '@/components/ui/empty-state';
 import type { IconName } from '@/components/ui/icon';
 import type { ApiError } from '@/services/api/api-error';
@@ -5,6 +7,8 @@ import type { ApiError } from '@/services/api/api-error';
 type ErrorStateProps = {
   error: ApiError;
   onRetry: () => void;
+  /** For a failure shown inside a page that already scrolls. */
+  inline?: boolean;
 };
 
 function describe(error: ApiError): { icon: IconName; title: string } {
@@ -18,11 +22,13 @@ function describe(error: ApiError): { icon: IconName; title: string } {
   }
 }
 
-/** Full-screen failure for a server-driven screen, always with a way to try again. */
-export function ErrorState({ error, onRetry }: ErrorStateProps) {
+/**
+ * Full-screen failure for a server-driven screen, always with a way to try again.
+ * It scrolls when it does not fit, so the button stays reachable on a phone held sideways.
+ */
+export function ErrorState({ error, onRetry, inline = false }: ErrorStateProps) {
   const { icon, title } = describe(error);
-
-  return (
+  const message = (
     <EmptyState
       icon={icon}
       title={title}
@@ -31,4 +37,18 @@ export function ErrorState({ error, onRetry }: ErrorStateProps) {
       onAction={onRetry}
     />
   );
+
+  if (inline) return message;
+
+  return (
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {message}
+    </ScrollView>
+  );
 }
+
+const styles = StyleSheet.create({
+  content: {
+    flexGrow: 1,
+  },
+});

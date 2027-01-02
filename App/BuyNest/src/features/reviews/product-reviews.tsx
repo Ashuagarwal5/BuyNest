@@ -18,7 +18,7 @@ export function ProductReviews({ productId }: { productId: string }) {
   useFocusEffect(useCallback(() => { setFocus((value) => value + 1); }, []));
   const query = useApiData(`reviews:${productId}:${sort}:${page}:${focus}`, (signal) => fetchReviews(productId, sort, page, signal));
   if (query.status === 'loading') return <SectionCard title="Ratings & reviews"><LoadingState /></SectionCard>;
-  if (query.status === 'error') return <SectionCard title="Ratings & reviews"><ErrorState error={query.error} onRetry={query.reload} /></SectionCard>;
+  if (query.status === 'error') return <SectionCard title="Ratings & reviews"><ErrorState inline error={query.error} onRetry={query.reload} /></SectionCard>;
   if (!query.data.enabled) return null;
   const { summary, items, pagination } = query.data;
   return <View style={{ gap: 16 }}>

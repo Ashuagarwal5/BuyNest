@@ -57,7 +57,7 @@ export function AccountCard({ manageAccount = false }: { manageAccount?: boolean
   if (state.status === 'loading') {
     return <View style={[styles.card, styles.placeholder, { backgroundColor: theme.primarySoft }]} />;
   }
-  if (state.status === 'error') return <ErrorState error={state.error} onRetry={retrySession} />;
+  if (state.status === 'error') return <ErrorState inline error={state.error} onRetry={retrySession} />;
 
   const account = state.status === 'signedIn' ? state.account : null;
 
